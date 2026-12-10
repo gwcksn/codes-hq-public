@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Avatars</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700&family=JetBrains+Mono:wght@400;700&family=Jersey+10&display=swap">
+<style>
+body{margin:0}
+a{color:#2B2340}a:hover{color:#5A35D8}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; padding: 48px; display: flex; flex-direction: column; gap: 24px; background: #F4F1F8; font-family: 'Nunito', sans-serif; color: #2B2340"><h1 style="margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 36px">Pick who works for you</h1>
+<section style="padding: 20px 28px; border-radius: 24px; background: #FFFFFF; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px"><h2 style="margin: 0; width: 120px; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 24px">Robot</h2><dc-import name="Agent" avatar="robot" mood="idle" account="claude" trim="#2DC4CA" size="{{ 124 }}" hint-size="124px,134px"></dc-import><dc-import name="Agent" avatar="robot" mood="working" account="cwork" trim="#FFC93C" size="{{ 124 }}" hint-size="124px,134px"></dc-import><dc-import name="Agent" avatar="robot" mood="needs" account="claude" trim="#FF8CC0" size="{{ 124 }}" hint-size="124px,134px"></dc-import><dc-import name="Agent" avatar="robot" mood="done" account="cwork" trim="#9BD82E" size="{{ 124 }}" hint-size="124px,134px"></dc-import><dc-import name="PixelAgent" avatar="robot" mood="idle" account="claude" trim="#2DC4CA" size="{{ 112 }}" hint-size="112px,136px"></dc-import><dc-import name="PixelAgent" avatar="robot" mood="working" account="cwork" trim="#FFC93C" size="{{ 112 }}" hint-size="112px,136px"></dc-import><dc-import name="PixelAgent" avatar="robot" mood="needs" account="claude" trim="#FF8CC0" size="{{ 112 }}" hint-size="112px,136px"></dc-import><dc-import name="PixelAgent" avatar="robot" mood="done" account="cwork" trim="#9BD82E" size="{{ 112 }}" hint-size="112px,136px"></dc-import></section>
+<section style="padding: 20px 28px; border-radius: 24px; background: #FFFFFF; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px"><h2 style="margin: 0; width: 120px; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 24px">Ginger cat</h2><dc-import name="Agent" avatar="cat" mood="idle" account="claude" trim="#2DC4CA" size="{{ 124 }}" hint-size="124px,134px"></dc-import><dc-import name="Agent" avatar="cat" mood="working" account="cwork" trim="#FFC93C" size="{{ 124 }}" hint-size="124px,134px"></dc-import><dc-import name="Agent" avatar="cat" mood="needs" account="claude" trim="#FF8CC0" size="{{ 124 }}" hint-size="124px,134px"></dc-import><dc-import name="Agent" avatar="cat" mood="done" account="cwork" trim="#9BD82E" size="{{ 124 }}" hint-size="124px,134px"></dc-import><dc-import name="PixelAgent" avatar="cat" mood="idle" account="claude" trim="#2DC4CA" size="{{ 112 }}" hint-size="112px,136px"></dc-import><dc-import name="PixelAgent" avatar="cat" mood="working" account="cwork" trim="#FFC93C" size="{{ 112 }}" hint-size="112px,136px"></dc-import><dc-import name="PixelAgent" avatar="cat" mood="needs" account="claude" trim="#FF8CC0" size="{{ 112 }}" hint-size="112px,136px"></dc-import><dc-import name="PixelAgent" avatar="cat" mood="done" account="cwork" trim="#9BD82E" size="{{ 112 }}" hint-size="112px,136px"></dc-import></section>
+<section style="padding: 20px 28px; border-radius: 24px; background: #FFFFFF; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px"><h2 style="margin: 0; width: 120px; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 24px">Pink owl</h2><dc-import name="Agent" avatar="owl" mood="idle" account="claude" trim="#2DC4CA" size="{{ 124 }}" hint-size="124px,134px"></dc-import><dc-import name="Agent" avatar="owl" mood="working" account="cwork" trim="#FFC93C" size="{{ 124 }}" hint-size="124px,134px"></dc-import><dc-import name="Agent" avatar="owl" mood="needs" account="claude" trim="#FF8CC0" size="{{ 124 }}" hint-size="124px,134px"></dc-import><dc-import name="Agent" avatar="owl" mood="done" account="cwork" trim="#9BD82E" size="{{ 124 }}" hint-size="124px,134px"></dc-import><dc-import name="PixelAgent" avatar="owl" mood="idle" account="claude" trim="#2DC4CA" size="{{ 112 }}" hint-size="112px,136px"></dc-import><dc-import name="PixelAgent" avatar="owl" mood="working" account="cwork" trim="#FFC93C" size="{{ 112 }}" hint-size="112px,136px"></dc-import><dc-import name="PixelAgent" avatar="owl" mood="needs" account="claude" trim="#FF8CC0" size="{{ 112 }}" hint-size="112px,136px"></dc-import><dc-import name="PixelAgent" avatar="owl" mood="done" account="cwork" trim="#9BD82E" size="{{ 112 }}" hint-size="112px,136px"></dc-import></section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":740}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

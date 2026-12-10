@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["crates/model", "crates/backend", "crates/hook", "crates/app"]
+default-members = ["crates/model", "crates/backend", "crates/hook", "crates/app"]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/gwcksn/codes-hq-public"
+
+[workspace.dependencies]
+codes-hq-model = { path = "crates/model" }
+codes-hq-backend = { path = "crates/backend" }
+gpui = { package = "gpui-pre", version = "=0.3.12" }
+# gpui-pre-platform turns off the Linux defaults: without "wayland" GPUI runs headless, silently.
+gpui-platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["wayland"] }
+sheprd-terminal = { git = "https://github.com/sheprd-labs/sheprd", rev = "bcd4f446fd1afcf82475cf7637496d1f8570b908" }
+sheprd-protocol = { git = "https://github.com/sheprd-labs/sheprd", rev = "bcd4f446fd1afcf82475cf7637496d1f8570b908" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+notify = "8"

@@ -1,0 +1,11 @@
+[package]
+name = "codes-hq-backend"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "SessionBackend: herdr-core behind a trait, plus a fake for --demo and tests."
+
+[dependencies]
+serde_json.workspace = true

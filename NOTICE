@@ -1,0 +1,16 @@
+Codes HQ
+Copyright 2026 Gilang Wicaksono
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software from the Sheprd project
+(https://github.com/sheprd-labs/sheprd), Copyright 2026 Fabien Penso,
+licensed under the Apache License, Version 2.0: the sheprd-terminal and
+sheprd-protocol crates, used as libraries, and the key mapping in
+crates/app/src/term/keys.rs, adapted from Sheprd's key input. Sheprd's own
+NOTICE is in docs/reference/NOTICE-sheprd.
+
+The herdr-core API documentation and schema in docs/reference/ come from
+herdr-core (https://herdr.dev), licensed under the Apache License, Version 2.0.
+
+Fonts and other third-party material are listed in THIRD_PARTY.md.

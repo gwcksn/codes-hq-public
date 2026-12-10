@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent states, pixel art</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700&family=JetBrains+Mono:wght@400;700&family=Jersey+10&display=swap">
+<style>
+body{margin:0}
+a{color:#2B2340}a:hover{color:#5A35D8}
+</style>
+</helmet>
+<div style="min-height: 720px; box-sizing: border-box; padding: 48px; display: flex; flex-direction: column; gap: 28px; background: #F4F1F8; font-family: 'Nunito', sans-serif; color: #2B2340">
+  <h1 style="margin: 0; font-family: 'Jersey 10', 'Fredoka', sans-serif; font-weight: 400; font-size: 50px; line-height: 1">How each agent tells you what’s going on</h1>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 20px">
+    <section style="display: flex; flex-direction: column; gap: 10px; padding: 22px; border-radius: 24px; background: #FFFFFF">
+      <div style="height: 176px; display: flex; align-items: flex-end; justify-content: center"><svg width="112" height="136" viewBox="0 0 28 34" shape-rendering="crispEdges" aria-hidden="true"><path fill="#2B2340" d="M4 0h20v1h-20zM4 1h1v1h-1zM23 1h1v1h-1zM2 2h2v1h-2zM24 2h2v1h-2zM2 3h1v17h-1zM25 3h1v17h-1zM1 20h26v1h-26zM0 21h1v7h-1zM27 21h1v7h-1zM1 28h26v1h-26zM12 29h4v3h-4zM6 32h16v2h-16z"></path>
+<path fill="#FFC93C" d="M3 1h1v1h-1zM5 1h18v1h-18zM24 1h1v1h-1zM4 2h20v1h-20zM3 3h22v1h-22zM3 4h2v1h-2zM23 4h2v1h-2zM3 5h22v15h-22zM1 21h26v4h-26z"></path>
+<path fill="#FFFFFF" d="M5 4h18v1h-18z"></path>
+<path fill="#DDAE34" d="M1 25h26v3h-26z"></path></svg></div>
+      <h2 style="margin: 0; display: flex; align-items: center; gap: 10px; font-family: 'Jersey 10', 'Fredoka', sans-serif; font-weight: 400; font-size: 32px; line-height: 1"><span style="width: 14px; height: 14px; border-radius: 50%; background: #CFC8DC"></span>Not started</h2>
+      <p style="margin: 0; font-size: 16px; line-height: 1.45; color: #5E536C">Empty chair, screen off. One click starts a session.</p>
+      <p style="margin: auto 0 0; padding: 10px 12px; border-radius: 12px; background: #1B1830; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 1.5; color: #EDE9F7">$ no session</p>
+    </section>
+    <section style="display: flex; flex-direction: column; gap: 10px; padding: 22px; border-radius: 24px; background: #FFFFFF">
+      <div style="height: 176px; display: flex; align-items: flex-end; justify-content: center"><dc-import name="PixelAgent" mood="idle" account="claude" trim="#2DC4CA" size="{{ 140 }}" hint-size="140px,170px"></dc-import></div>
+      <h2 style="margin: 0; display: flex; align-items: center; gap: 10px; font-family: 'Jersey 10', 'Fredoka', sans-serif; font-weight: 400; font-size: 32px; line-height: 1"><span style="width: 14px; height: 14px; border-radius: 50%; background: #8C7FA3"></span>Idle</h2>
+      <p style="margin: 0; font-size: 16px; line-height: 1.45; color: #5E536C">Sips coffee at the desk, waiting for a prompt.</p>
+      <p style="margin: auto 0 0; padding: 10px 12px; border-radius: 12px; background: #1B1830; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 1.5; color: #EDE9F7">&gt; waiting for you</p>
+    </section>
+    <section style="display: flex; flex-direction: column; gap: 10px; padding: 22px; border-radius: 24px; background: #FFFFFF">
+      <div style="height: 176px; display: flex; align-items: flex-end; justify-content: center"><dc-import name="PixelAgent" mood="working" account="cwork" trim="#FFC93C" size="{{ 140 }}" hint-size="140px,170px"></dc-import></div>
+      <h2 style="margin: 0; display: flex; align-items: center; gap: 10px; font-family: 'Jersey 10', 'Fredoka', sans-serif; font-weight: 400; font-size: 32px; line-height: 1"><span style="width: 14px; height: 14px; border-radius: 50%; background: #2F6FEB"></span>Working</h2>
+      <p style="margin: 0; font-size: 16px; line-height: 1.45; color: #5E536C">Types fast. Code floats up from the screen.</p>
+      <p style="margin: auto 0 0; padding: 10px 12px; border-radius: 12px; background: #1B1830; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 1.5; color: #EDE9F7">Editing files…</p>
+    </section>
+    <section style="display: flex; flex-direction: column; gap: 10px; padding: 22px; border-radius: 24px; background: #FFFFFF">
+      <div style="height: 176px; display: flex; align-items: flex-end; justify-content: center"><dc-import name="PixelAgent" mood="needs" account="cwork" trim="#FF8CC0" size="{{ 140 }}" hint-size="140px,170px"></dc-import></div>
+      <h2 style="margin: 0; display: flex; align-items: center; gap: 10px; font-family: 'Jersey 10', 'Fredoka', sans-serif; font-weight: 400; font-size: 32px; line-height: 1"><span style="width: 14px; height: 14px; border-radius: 50%; background: #F08A24"></span>Needs you</h2>
+      <p style="margin: 0; font-size: 16px; line-height: 1.45; color: #5E536C">Waves until you answer. The floor turns orange.</p>
+      <p style="margin: auto 0 0; padding: 10px 12px; border-radius: 12px; background: #1B1830; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 1.5; color: #EDE9F7">Allow this command?</p>
+    </section>
+    <section style="display: flex; flex-direction: column; gap: 10px; padding: 22px; border-radius: 24px; background: #FFFFFF">
+      <div style="height: 176px; display: flex; align-items: flex-end; justify-content: center"><dc-import name="PixelAgent" mood="done" account="claude" trim="#FF6B6B" size="{{ 140 }}" hint-size="140px,170px"></dc-import></div>
+      <h2 style="margin: 0; display: flex; align-items: center; gap: 10px; font-family: 'Jersey 10', 'Fredoka', sans-serif; font-weight: 400; font-size: 32px; line-height: 1"><span style="width: 14px; height: 14px; border-radius: 50%; background: #5FA80F"></span>Done</h2>
+      <p style="margin: 0; font-size: 16px; line-height: 1.45; color: #5E536C">Jumps with confetti until you’ve seen the result.</p>
+      <p style="margin: auto 0 0; padding: 10px 12px; border-radius: 12px; background: #1B1830; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 1.5; color: #EDE9F7">Ready to review</p>
+    </section>
+  </div>
+  <div style="display: flex; flex-wrap: wrap; gap: 20px">
+    <div style="flex: 1 1 400px; display: flex; align-items: center; gap: 20px; padding: 16px 24px; border-radius: 24px; background: #FFFFFF">
+      <dc-import name="PixelAgent" mood="idle" account="claude" trim="#2DC4CA" size="{{ 84 }}" hint-size="84px,102px"></dc-import>
+      <div style="display: flex; flex-direction: column; gap: 2px"><strong style="font-family: 'JetBrains Mono', monospace; font-size: 18px">claude</strong><span style="font-size: 16px; color: #5E536C">Personal account: blue visor, teal badge</span></div>
+    </div>
+    <div style="flex: 1 1 400px; display: flex; align-items: center; gap: 20px; padding: 16px 24px; border-radius: 24px; background: #FFFFFF">
+      <dc-import name="PixelAgent" mood="idle" account="cwork" trim="#A98BFF" size="{{ 84 }}" hint-size="84px,102px"></dc-import>
+      <div style="display: flex; flex-direction: column; gap: 2px"><strong style="font-family: 'JetBrains Mono', monospace; font-size: 18px">cwork</strong><span style="font-size: 16px; color: #5E536C">Work account: purple visor, collar and tie</span></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

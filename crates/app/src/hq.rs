@@ -1,0 +1,1219 @@
+//! The app's state: desks, agents, their states and the backend. One GPUI
+//! entity; the views read it and call its methods.
+
+use crate::assets::{ImageKey, Loaded};
+use crate::office::images::Images;
+use crate::{agents, omarchy, theme, watcher::StateWatcher};
+use codes_hq_backend::{BackendEvent, FakeBackend, HcBackend, SessionBackend, TerminalId, TerminalInfo};
+use codes_hq_model::office::{Avatar, Style, Theme};
+use codes_hq_model::office::{MAX_AGENTS_PER_DESK, MAX_TERMINALS_PER_DESK};
+use codes_hq_model::{AgentRecord, AgentSlot, Config, Event, Office, Paths, State, TermSlot, next, paths::new_agent_id};
+use futures::StreamExt;
+use futures::channel::mpsc as async_mpsc;
+use gpui::{Context, EventEmitter, Task};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// `--demo` desks: name, account ("" = nobody), state.
+pub const DEMO: [(&str, &str, State); 5] = [
+    ("bakery", "cwork", State::Working),
+    ("kite", "claude", State::NeedsYou),
+    ("recipes", "claude", State::Done),
+    ("atlas", "cwork", State::Idle),
+    ("garden-planner-v2", "", State::NoSession),
+];
+
+/// `--demo-big` adds these: 12 desks, so a second floor (M5's check).
+pub const DEMO_MORE: [(&str, &str, State); 7] = [
+    ("blog", "claude", State::Working),
+    ("ledger", "cwork", State::Idle),
+    ("podcast", "claude", State::Working),
+    ("configs", "", State::NoSession),
+    ("weather-app", "cwork", State::NeedsYou),
+    ("survey", "claude", State::Done),
+    ("wiki", "cwork", State::NeedsYou),
+];
+
+/// In the demo these desks get a second agent (design/previews/13-two-agents.png).
+const DEMO_SECOND: [(&str, &str, State); 1] = [("bakery", "claude", State::Idle)];
+
+fn demo_entry(name: &str) -> Option<&'static (&'static str, &'static str, State)> {
+    DEMO.iter().chain(DEMO_MORE.iter()).find(|d| d.0 == name)
+}
+
+/// A terminal's program, as herdr-core reports it (D19).
+#[derive(Clone, Debug)]
+pub struct Shell {
+    pub terminal: TerminalId,
+    /// `None` while it runs; then its exit code (`None` inside when killed).
+    pub exit: Option<Option<i32>>,
+}
+
+/// What a terminal's tab and the desk lamp show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Run {
+    Running,
+    /// Ended with exit code 0.
+    Finished,
+    /// Ended any other way: a crash, an error, killed.
+    Stopped(Option<i32>),
+}
+
+/// The desk lamp: green while a command runs, red once one stopped.
+pub const LAMP_RUNNING: u32 = 0x3DDC84;
+pub const LAMP_STOPPED: u32 = 0xFF5A5F;
+
+pub enum Connection {
+    Connecting,
+    Ready(Arc<dyn SessionBackend>),
+    /// herdr-core is missing or won't start (SPEC §13).
+    Failed(String),
+}
+
+pub struct Hq {
+    pub paths: Paths,
+    pub config: Config,
+    pub office: Office,
+    pub conn: Connection,
+    pub demo: bool,
+    /// Last known state per agent id.
+    pub records: HashMap<String, AgentRecord>,
+    /// The terminal each running agent lives in.
+    pub terminals: HashMap<String, TerminalId>,
+    pub selected: Option<usize>,
+    /// The 3D floor on screen. Follows the selection; the floor list can
+    /// show another one.
+    pub floor: usize,
+    /// Which agent of the selected desk is open (0 or 1).
+    pub active: usize,
+    /// Both agents' terminals at once (SPEC §8).
+    pub see_both: bool,
+    /// "Who should join …?" is showing for the selected desk.
+    pub adding_agent: bool,
+    /// Add agent: in its own copy (a git worktree) rather than the same folder.
+    pub own_copy: bool,
+    /// Every terminal's program, by terminal id (D19).
+    pub shells: HashMap<String, Shell>,
+    /// The open tab of the selected desk is terminal `term`, not an agent.
+    pub on_term: bool,
+    pub term: usize,
+    /// The open agent and terminal `term` side by side (SPEC §8).
+    pub split: bool,
+    /// "New terminal" is showing for the selected desk.
+    pub adding_term: bool,
+    /// New terminal: in this agent's own copy rather than the desk folder.
+    pub term_in: Option<String>,
+    /// Whether a desk folder is a git repository (`None` while checking).
+    pub git: HashMap<PathBuf, bool>,
+    /// Folders whose agent is being started (by folder: desk numbers
+    /// shift when a desk is removed).
+    pub starting: Vec<PathBuf>,
+    /// Desk folders that are gone from disk (SPEC §13), checked off the UI thread.
+    pub missing: HashSet<PathBuf>,
+    /// A short message for the user (failed start, …).
+    pub notice: Option<String>,
+    images: Images,
+    /// Omarchy's light/dark mode, for the Auto theme (D20).
+    omarchy: theme::Look,
+    _omarchy: Option<omarchy::ModeWatcher>,
+    _watcher: Option<StateWatcher>,
+    _tasks: Vec<Task<()>>,
+}
+
+/// Something other views react to.
+pub enum HqEvent {
+    /// This agent just started needing you, or finished.
+    Alert(String),
+}
+
+impl EventEmitter<HqEvent> for Hq {}
+
+/// One card in the waiting bar (SPEC §9).
+pub struct Waiting {
+    /// The agent's id, or the terminal's when `terminal` is set.
+    pub agent: String,
+    pub state: State,
+    /// A command that stopped (D19), not an agent.
+    pub terminal: bool,
+    pub title: String,
+    /// Short, for the waiting strip: "bakery · agent 2", "orbit · flutter run".
+    pub who: String,
+    pub line: Option<String>,
+    pub avatar: &'static str,
+    /// The outfit part of the sprite name (`Outfit::sprite`).
+    pub outfit: &'static str,
+    pub accent: u32,
+}
+
+impl Hq {
+    /// Desks on one floor. The pixel room has no floors: it grows downward.
+    pub fn per_floor(&self) -> usize {
+        match self.office.settings.style {
+            Style::Pixel => 10_000,
+            Style::ThreeD => self.office.settings.desks_per_floor.max(1) as usize,
+        }
+    }
+
+    pub fn is_pixel(&self) -> bool {
+        self.office.settings.style == Style::Pixel
+    }
+
+    // Settings (SPEC §11). Each one is saved at once and never touches a session.
+
+    pub fn set_style(&mut self, style: Style, cx: &mut Context<Self>) {
+        self.office.settings.style = style;
+        self.floor = self.selected.map_or(0, |d| d / self.per_floor());
+        self.save();
+        cx.notify();
+    }
+
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.office.settings.theme = theme;
+        self.save();
+        self.apply_look(cx);
+    }
+
+    /// Omarchy's mode as last read: what Auto shows.
+    pub fn omarchy_look(&self) -> theme::Look {
+        self.omarchy
+    }
+
+    /// The look on screen: the setting, or Omarchy's for Auto.
+    pub fn look(&self) -> theme::Look {
+        match self.office.settings.theme {
+            Theme::Auto => self.omarchy,
+            Theme::Evening => theme::Look::Evening,
+            Theme::Night => theme::Look::Night,
+        }
+    }
+
+    /// Every painter reads the look from `theme::pal()`; repaint them all.
+    fn apply_look(&mut self, cx: &mut Context<Self>) {
+        theme::set_look(self.look());
+        cx.notify();
+        cx.refresh_windows();
+    }
+
+    /// Reads Omarchy's mode now (one small file, before the first frame)
+    /// and follows its changes from a background thread.
+    fn watch_omarchy(&mut self, cx: &mut Context<Self>) {
+        let Some(dir) = omarchy::current_dir() else {
+            theme::set_look(self.look());
+            return;
+        };
+        self.omarchy = omarchy::read(&dir);
+        theme::set_look(self.look());
+        if !dir.is_dir() {
+            return;
+        }
+        match omarchy::ModeWatcher::start(dir, self.omarchy) {
+            Ok((w, rx)) => {
+                self._omarchy = Some(w);
+                self.forward(rx, cx, |hq, look, cx| {
+                    hq.omarchy = look;
+                    hq.apply_look(cx);
+                });
+            }
+            Err(e) => log::warn!("can't watch Omarchy's theme: {e}"),
+        }
+    }
+
+    pub fn set_default_avatar(&mut self, avatar: Avatar, cx: &mut Context<Self>) {
+        self.office.settings.avatar = avatar;
+        self.save();
+        cx.notify();
+    }
+
+    pub fn set_desks_per_floor(&mut self, n: u8, cx: &mut Context<Self>) {
+        self.office.settings.desks_per_floor = n;
+        self.floor = self.selected.map_or(0, |d| d / self.per_floor());
+        self.save();
+        cx.notify();
+    }
+
+    pub fn set_sounds(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.office.settings.sounds = on;
+        self.save();
+        cx.notify();
+    }
+
+    pub fn set_columns(&mut self, columns: Option<u8>, cx: &mut Context<Self>) {
+        self.office.settings.columns = columns;
+        self.save();
+        cx.notify();
+    }
+
+    /// The avatar an agent is drawn with: its own, its seat's, or the default.
+    pub fn avatar_of(&self, desk: usize, seat: usize) -> Avatar {
+        let d = &self.office.desks[desk];
+        d.agents
+            .get(seat)
+            .and_then(|a| a.avatar)
+            .or(d.avatars.get(seat).copied().flatten())
+            .unwrap_or(self.office.settings.avatar)
+    }
+
+    /// Change avatar for one agent. The desk keeps it after the session ends (SPEC §12).
+    pub fn set_agent_avatar(&mut self, desk: usize, seat: usize, avatar: Avatar, cx: &mut Context<Self>) {
+        let Some(d) = self.office.desks.get_mut(desk) else { return };
+        if let Some(a) = d.agents.get_mut(seat) {
+            a.avatar = Some(avatar);
+        }
+        if let Some(slot) = d.avatars.get_mut(seat) {
+            *slot = Some(avatar);
+        }
+        self.save();
+        cx.notify();
+    }
+
+    /// Use for everyone: the default, and nobody keeps their own.
+    pub fn use_for_everyone(&mut self, avatar: Avatar, cx: &mut Context<Self>) {
+        self.office.settings.avatar = avatar;
+        for d in &mut self.office.desks {
+            d.avatars = Default::default();
+            for a in &mut d.agents {
+                a.avatar = None;
+            }
+        }
+        self.save();
+        cx.notify();
+    }
+
+    pub fn floor_count(&self) -> usize {
+        self.office.desks.len().div_ceil(self.per_floor()).max(1)
+    }
+
+    /// Shows a floor without changing the selection.
+    pub fn show_floor(&mut self, floor: usize, cx: &mut Context<Self>) {
+        let f = floor.min(self.floor_count() - 1);
+        if f != self.floor {
+            self.floor = f;
+            cx.notify();
+        }
+    }
+
+    /// The desks on a floor.
+    pub fn floor_desks(&self, floor: usize) -> std::ops::Range<usize> {
+        let first = floor * self.per_floor();
+        first.min(self.office.desks.len())..(first + self.per_floor()).min(self.office.desks.len())
+    }
+
+    /// The next agent in `state` after the open one, by desk then seat,
+    /// wrapping around (the counters and Ctrl+Shift+N).
+    pub fn next_in(&self, state: State) -> Option<(usize, usize)> {
+        let all: Vec<(usize, usize)> = self
+            .office
+            .desks
+            .iter()
+            .enumerate()
+            .flat_map(|(d, desk)| desk.agents.iter().enumerate().map(move |(m, a)| (d, m, a)))
+            .filter(|(_, _, a)| self.agent_state(&a.id) == state)
+            .map(|(d, m, _)| (d, m))
+            .collect();
+        let here = self.selected.map(|d| (d, self.active));
+        all.iter().copied().find(|p| Some(*p) > here).or(all.first().copied())
+    }
+
+    /// Agents that need you, then those that are done, in desk order.
+    pub fn waiting(&self, max: usize) -> Vec<Waiting> {
+        let mut out = Vec::new();
+        for want in [State::NeedsYou, State::Done] {
+            if want == State::Done {
+                // Stopped commands come between "needs you" and "done".
+                for d in &self.office.desks {
+                    for t in d.terminals.iter().filter(|t| t.command.is_some()) {
+                        let Some(Run::Stopped(code)) = self.run_of(&t.id) else { continue };
+                        out.push(Waiting {
+                            agent: t.id.clone(),
+                            state: State::NeedsYou,
+                            terminal: true,
+                            title: format!("{}: {} stopped", d.name(), t.title()),
+                            who: format!("{} · {}", d.name(), t.title()),
+                            line: Some(code.map_or("It was ended.".into(), |c| format!("Exit code {c}."))),
+                            avatar: "",
+                            outfit: "",
+                            accent: LAMP_STOPPED,
+                        });
+                    }
+                }
+            }
+            for (i, d) in self.office.desks.iter().enumerate() {
+                let two = d.agents.len() > 1;
+                for (m, a) in d.agents.iter().enumerate() {
+                    if self.agent_state(&a.id) != want {
+                        continue;
+                    }
+                    let rec = self.records.get(&a.id).cloned().unwrap_or_default();
+                    out.push(Waiting {
+                        agent: a.id.clone(),
+                        state: want,
+                        terminal: false,
+                        title: codes_hq_model::waiting_title(&d.name(), two.then_some(m + 1), want),
+                        who: if two { format!("{} · agent {}", d.name(), m + 1) } else { d.name() },
+                        line: codes_hq_model::waiting_line(&rec),
+                        avatar: a.avatar.or(d.avatars.get(m).copied().flatten()).unwrap_or(self.office.settings.avatar).sprite_name(),
+                        outfit: self.config.outfit(&a.account).sprite(),
+                        accent: if m == 0 { self.accent(i) } else { theme::partner_accent(self.accent(i)) },
+                    });
+                }
+            }
+        }
+        out.truncate(max);
+        out
+    }
+
+    pub fn new(paths: Paths, config: Config, office: Office, select: Option<PathBuf>, demo: bool, cx: &mut Context<Self>) -> Self {
+        let mut office = office;
+        let selected = match select {
+            Some(path) => Some(office.add_desk(path)),
+            None => (!office.desks.is_empty()).then_some(0),
+        };
+        let mut hq = Self {
+            paths,
+            config,
+            office,
+            conn: Connection::Connecting,
+            demo,
+            records: HashMap::new(),
+            terminals: HashMap::new(),
+            selected,
+            floor: 0,
+            active: 0,
+            see_both: false,
+            adding_agent: false,
+            own_copy: true,
+            shells: HashMap::new(),
+            on_term: false,
+            term: 0,
+            split: false,
+            adding_term: false,
+            term_in: None,
+            git: HashMap::new(),
+            starting: Vec::new(),
+            missing: HashSet::new(),
+            notice: None,
+            images: Images::default(),
+            omarchy: theme::Look::Night,
+            _omarchy: None,
+            _watcher: None,
+            _tasks: Vec::new(),
+        };
+        hq.floor = hq.selected.map_or(0, |d| d / hq.per_floor());
+        hq.watch_omarchy(cx);
+        hq.save();
+        if !demo {
+            if let Err(e) = agents::write_hooks_file(&hq.paths) {
+                hq.notice = Some(e);
+            }
+            hq.watch_states(cx);
+        }
+        hq.connect(cx);
+        // The demo's folders are made up, so they'd all look missing.
+        if !demo {
+            hq.watch_folders(cx);
+        }
+        hq
+    }
+
+    /// Checks every few seconds which desk folders still exist.
+    fn watch_folders(&mut self, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(paths) = this.update(cx, |hq, _| hq.office.desks.iter().map(|d| d.path.clone()).collect::<Vec<_>>())
+                else {
+                    break;
+                };
+                let gone: HashSet<PathBuf> = cx
+                    .background_executor()
+                    .spawn(async move { paths.into_iter().filter(|p| !p.is_dir()).collect() })
+                    .await;
+                let alive = this.update(cx, |hq, cx| {
+                    if hq.missing != gone {
+                        hq.missing = gone;
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
+            }
+        });
+        self._tasks.push(task);
+    }
+
+    pub fn is_missing(&self, desk: usize) -> bool {
+        self.office.desks.get(desk).is_some_and(|d| self.missing.contains(&d.path))
+    }
+
+    pub fn is_starting(&self, desk: usize) -> bool {
+        self.office.desks.get(desk).is_some_and(|d| self.starting.contains(&d.path))
+    }
+
+    /// Gives each folder a desk and selects the first new one (SPEC §4).
+    pub fn add_desks(&mut self, folders: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let before = self.office.desks.len();
+        let mut first = None;
+        for f in folders {
+            let i = self.office.add_desk(f);
+            if i >= before && first.is_none() {
+                first = Some(i);
+            }
+        }
+        self.save();
+        if let Some(i) = first {
+            self.select(i, cx);
+        }
+        cx.notify();
+    }
+
+    /// Takes a desk out of the office. Never touches the folder, and only
+    /// for a desk with nobody at it.
+    pub fn remove_desk(&mut self, desk: usize, cx: &mut Context<Self>) {
+        let Some(d) = self.office.desks.get(desk) else { return };
+        if !d.terminals.is_empty() {
+            self.notice = Some("Close this desk's terminals first: they may still be running something.".into());
+            cx.notify();
+            return;
+        }
+        if !d.agents.is_empty() || self.starting.contains(&d.path) {
+            return;
+        }
+        self.office.remove_desk(desk);
+        let selected = match self.selected {
+            _ if self.office.desks.is_empty() => None,
+            Some(s) if s > desk => Some(s - 1),
+            Some(s) if s == desk => Some(desk.min(self.office.desks.len() - 1)),
+            other => other,
+        };
+        self.selected = selected;
+        self.floor = self.floor.min(self.floor_count() - 1);
+        self.save();
+        cx.notify();
+    }
+
+    /// Remembers a place picked with Browse….
+    pub fn add_place(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if self.office.add_place(path) {
+            self.save();
+            cx.notify();
+        }
+    }
+
+    pub fn remove_place(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.office.remove_place(path);
+        self.save();
+        cx.notify();
+    }
+
+    /// The places for Add projects: `config.toml` first, then Browse… ones,
+    /// less any removed with ×. Some may not exist; Add projects checks.
+    pub fn places(&self) -> Vec<PathBuf> {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let mut out = Vec::new();
+        for p in self.config.place_paths(&home).into_iter().chain(self.office.places.iter().cloned()) {
+            if !out.contains(&p) && !self.office.hidden_places.contains(&p) {
+                out.push(p);
+            }
+        }
+        out
+    }
+
+    pub fn save(&self) {
+        if let Err(e) = self.office.save(&self.paths.office_file()) {
+            log::error!("saving office: {e}");
+        }
+    }
+
+    pub fn backend(&self) -> Option<Arc<dyn SessionBackend>> {
+        match &self.conn {
+            Connection::Ready(b) => Some(b.clone()),
+            _ => None,
+        }
+    }
+
+    /// Connects off the UI thread, then re-attaches what's still running.
+    pub fn connect(&mut self, cx: &mut Context<Self>) {
+        self.conn = Connection::Connecting;
+        let demo = self.demo;
+        let task = cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let backend: Arc<dyn SessionBackend> = if demo {
+                        Arc::new(FakeBackend::new())
+                    } else {
+                        Arc::new(HcBackend::connect(&agents::session(), agents::app_labels()).map_err(|e| e.to_string())?)
+                    };
+                    let list = backend.list().map_err(|e| e.to_string())?;
+                    Ok::<_, String>((backend, list))
+                })
+                .await;
+            let _ = this.update(cx, |hq, cx| match result {
+                Ok((backend, list)) => {
+                    hq.listen(backend.events(), cx);
+                    hq.conn = Connection::Ready(backend);
+                    hq.reconcile(&list);
+                    hq.tidy_shells(cx);
+                    if hq.demo {
+                        hq.seat_demo(cx);
+                    }
+                    cx.notify();
+                }
+                Err(e) => {
+                    hq.conn = Connection::Failed(e);
+                    cx.notify();
+                }
+            });
+        });
+        task.detach();
+    }
+
+    /// `--demo`: the desks and states of `design/previews/03-small-office.png`.
+    fn seat_demo(&mut self, cx: &mut Context<Self>) {
+        for i in 0..self.office.desks.len() {
+            let d = &self.office.desks[i];
+            if let Some((_, account, _)) = demo_entry(&d.name())
+                && d.agents.is_empty()
+                && !account.is_empty()
+            {
+                self.start(i, account.to_string(), cx);
+            }
+        }
+    }
+
+    /// Forwards a std channel into the UI thread without blocking it.
+    fn forward<T: Send + 'static>(
+        &mut self,
+        rx: std::sync::mpsc::Receiver<T>,
+        cx: &mut Context<Self>,
+        mut on: impl FnMut(&mut Self, T, &mut Context<Self>) + 'static,
+    ) {
+        let (tx, mut arx) = async_mpsc::unbounded();
+        std::thread::spawn(move || {
+            for item in rx {
+                if tx.unbounded_send(item).is_err() {
+                    break;
+                }
+            }
+        });
+        let task = cx.spawn(async move |this, cx| {
+            while let Some(item) = arx.next().await {
+                if this.update(cx, |hq, cx| on(hq, item, cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        self._tasks.push(task);
+    }
+
+    fn watch_states(&mut self, cx: &mut Context<Self>) {
+        match StateWatcher::start(self.paths.clone()) {
+            Ok((w, rx)) => {
+                self._watcher = Some(w);
+                self.forward(rx, cx, |hq, (id, rec), cx| {
+                    // Moving into "needs you" or "done" is worth telling you about.
+                    let before = hq.records.get(&id).map(|r| r.state);
+                    let alert = before.is_some_and(|b| b != rec.state)
+                        && matches!(rec.state, State::NeedsYou | State::Done)
+                        && hq.terminals.contains_key(&id);
+                    hq.records.insert(id.clone(), rec);
+                    if alert {
+                        cx.emit(HqEvent::Alert(id));
+                    }
+                    cx.notify();
+                });
+            }
+            Err(e) => self.notice = Some(format!("can't watch agent states: {e}")),
+        }
+    }
+
+    fn listen(&mut self, rx: std::sync::mpsc::Receiver<BackendEvent>, cx: &mut Context<Self>) {
+        self.forward(rx, cx, |hq, ev, cx| {
+            match ev {
+                BackendEvent::Finished { id, exit_code, .. } if hq.shell_of(&id).is_some() => hq.shell_ended(&id, exit_code, cx),
+                BackendEvent::Lost { id } if hq.shell_of(&id).is_some() => hq.shell_ended(&id, None, cx),
+                BackendEvent::Finished { id, .. } | BackendEvent::Lost { id } => hq.program_ended(&id),
+                BackendEvent::Resync { terminals } => {
+                    hq.reconcile(&terminals);
+                    hq.tidy_shells(cx);
+                }
+                BackendEvent::Disconnected => {}
+            }
+            cx.notify();
+        });
+    }
+
+    /// Matches running terminals to desks (ARCHITECTURE "What is saved").
+    fn reconcile(&mut self, list: &[TerminalInfo]) {
+        let live: HashMap<&str, &TerminalInfo> = list
+            .iter()
+            .filter(|t| t.live)
+            // Only agents this app started carry an account; test shells
+            // in the same session (M0, `try`) are left alone.
+            .filter(|t| t.labels.contains_key("account"))
+            .filter_map(|t| Some((t.labels.get("agent")?.as_str(), t)))
+            .collect();
+        // Seats whose program ended while we were away.
+        for desk in &mut self.office.desks {
+            desk.agents.retain(|a| live.contains_key(a.id.as_str()));
+        }
+        self.terminals.clear();
+        for (id, t) in &live {
+            self.terminals.insert(id.to_string(), t.id.clone());
+            if self.office.find_agent(id).is_none() {
+                // A terminal without a desk gets its desk back from its folder.
+                let d = self.office.add_desk(t.cwd.clone());
+                let account = t.labels.get("account").cloned().unwrap_or_default();
+                if self.office.desks[d].agents.len() < MAX_AGENTS_PER_DESK {
+                    self.office.desks[d].agents.push(AgentSlot { id: id.to_string(), account, avatar: None, worktree: t.labels.get("worktree").cloned() });
+                }
+            }
+            self.records.entry(id.to_string()).or_insert_with(|| AgentRecord { state: State::Idle, ..Default::default() });
+        }
+        // Terminals (D19): finished ones stay too, so you can read how it ended.
+        let shells: HashMap<&str, &TerminalInfo> =
+            list.iter().filter_map(|t| Some((t.labels.get("terminal")?.as_str(), t))).collect();
+        for desk in &mut self.office.desks {
+            desk.terminals.retain(|t| shells.contains_key(t.id.as_str()));
+        }
+        self.shells.clear();
+        for (id, t) in &shells {
+            self.shells.insert(id.to_string(), Shell { terminal: t.id.clone(), exit: (!t.live).then_some(t.exit_code) });
+            if self.office.find_terminal(id).is_none() {
+                let d = match self.office.desk_for(&t.cwd) {
+                    Some(d) => d,
+                    None => self.office.add_desk(t.cwd.clone()),
+                };
+                if self.office.desks[d].terminals.len() < MAX_TERMINALS_PER_DESK {
+                    self.office.desks[d].terminals.push(TermSlot {
+                        id: id.to_string(),
+                        command: t.labels.get("command").cloned(),
+                        worktree: t.labels.get("worktree").cloned(),
+                    });
+                }
+            }
+        }
+        if self.selected.is_none() && !self.office.desks.is_empty() {
+            self.selected = Some(0);
+        }
+        self.save();
+    }
+
+    /// The program ended by itself or was ended: the desk goes back to
+    /// "no session" (SPEC §13).
+    fn program_ended(&mut self, terminal: &TerminalId) {
+        let Some(id) = self.terminals.iter().find(|(_, t)| *t == terminal).map(|(a, _)| a.clone()) else { return };
+        self.forget_agent(&id);
+    }
+
+    fn forget_agent(&mut self, id: &str) {
+        self.terminals.remove(id);
+        if let Some(rec) = self.records.get_mut(id) {
+            *rec = next(rec, &Event::Finished);
+        }
+        if let Some((d, s)) = self.office.find_agent(id) {
+            // If agent 1 leaves, agent 2 becomes agent 1 (SPEC §7).
+            self.office.desks[d].agents.remove(s);
+            if self.selected == Some(d) {
+                let left = self.office.desks[d].agents.len();
+                self.active = self.active.min(left.saturating_sub(1));
+                if left < 2 {
+                    self.see_both = false;
+                }
+            }
+        }
+        self.save();
+    }
+
+    /// The agent open at a desk: the active one at the selected desk.
+    pub fn desk_agent(&self, desk: usize) -> Option<&AgentSlot> {
+        let agents = &self.office.desks.get(desk)?.agents;
+        let m = if self.selected == Some(desk) { self.active } else { 0 };
+        agents.get(m).or(agents.first())
+    }
+
+    /// The open terminal tab of the selected desk.
+    pub fn desk_term(&self) -> Option<&TermSlot> {
+        let ts = &self.office.desks.get(self.selected?)?.terminals;
+        ts.get(self.term).or(ts.last())
+    }
+
+    /// The panes on screen, by agent or terminal id: the open tab; both
+    /// agents with See both; the agent and a terminal with Split.
+    pub fn shown(&self) -> Vec<String> {
+        let Some(desk) = self.selected else { return vec![] };
+        let Some(d) = self.office.desks.get(desk) else { return vec![] };
+        if self.adding_agent || self.adding_term {
+            return vec![];
+        }
+        let agent = self.desk_agent(desk).map(|a| a.id.clone());
+        let term = self.desk_term().map(|t| t.id.clone());
+        if self.split && agent.is_some() && term.is_some() {
+            return agent.into_iter().chain(term).collect();
+        }
+        // A desk with no agent shows its terminal (D24).
+        if (self.on_term || d.agents.is_empty()) && term.is_some() {
+            return term.into_iter().collect();
+        }
+        if self.see_both && d.agents.len() > 1 {
+            return d.agents.iter().map(|a| a.id.clone()).collect();
+        }
+        agent.into_iter().collect()
+    }
+
+    /// The pane that gets the keys and the blue edge.
+    pub fn current(&self) -> Option<String> {
+        if self.adding_agent || self.adding_term {
+            return None;
+        }
+        let no_agent = self.office.desks.get(self.selected?).is_some_and(|d| d.agents.is_empty());
+        match self.desk_term() {
+            Some(t) if self.on_term || no_agent => Some(t.id.clone()),
+            _ => self.desk_agent(self.selected?).map(|a| a.id.clone()),
+        }
+    }
+
+    /// The herdr-core terminal behind an agent or a terminal.
+    pub fn terminal_of(&self, id: &str) -> Option<TerminalId> {
+        self.terminals.get(id).or(self.shells.get(id).map(|s| &s.terminal)).cloned()
+    }
+
+    fn shell_of(&self, terminal: &TerminalId) -> Option<String> {
+        self.shells.iter().find(|(_, s)| s.terminal == *terminal).map(|(id, _)| id.clone())
+    }
+
+    pub fn run_of(&self, id: &str) -> Option<Run> {
+        Some(match self.shells.get(id)?.exit {
+            None => Run::Running,
+            Some(Some(0)) => Run::Finished,
+            Some(code) => Run::Stopped(code),
+        })
+    }
+
+    /// The desk lamp (D19): red if a command stopped, else green while one
+    /// runs. Shells don't light it: a shell runs whether your app does or not.
+    pub fn lamp(&self, desk: usize) -> Option<u32> {
+        let runs: Vec<Run> = self.office.desks.get(desk)?.terminals.iter().filter(|t| t.command.is_some()).filter_map(|t| self.run_of(&t.id)).collect();
+        if runs.iter().any(|r| matches!(r, Run::Stopped(_))) {
+            Some(LAMP_STOPPED)
+        } else if runs.contains(&Run::Running) {
+            Some(LAMP_RUNNING)
+        } else {
+            None
+        }
+    }
+
+    /// A terminal's program ended. A shell you left with `exit` closes its
+    /// tab; a command that stopped lights the lamp red and tells you.
+    fn shell_ended(&mut self, terminal: &TerminalId, exit: Option<i32>, cx: &mut Context<Self>) {
+        let Some(id) = self.shell_of(terminal) else { return };
+        if let Some(s) = self.shells.get_mut(&id) {
+            s.exit = Some(exit);
+        }
+        let command = self.office.find_terminal(&id).and_then(|(d, t)| self.office.desks[d].terminals[t].command.clone());
+        match (command, exit) {
+            (None, Some(0)) => self.close_terminal(id, cx),
+            (Some(_), code) if code != Some(0) => cx.emit(HqEvent::Alert(id)),
+            _ => {}
+        }
+    }
+
+    /// Closes the tabs of shells that were left with `exit` while we were away.
+    fn tidy_shells(&mut self, cx: &mut Context<Self>) {
+        let done: Vec<String> = self
+            .office
+            .desks
+            .iter()
+            .flat_map(|d| d.terminals.iter())
+            .filter(|t| t.command.is_none() && self.run_of(&t.id) == Some(Run::Finished))
+            .map(|t| t.id.clone())
+            .collect();
+        for id in done {
+            self.close_terminal(id, cx);
+        }
+    }
+
+    /// Opens agent `m` of a desk.
+    pub fn select_agent(&mut self, desk: usize, m: usize, cx: &mut Context<Self>) {
+        self.select(desk, cx);
+        let n = self.office.desks.get(desk).map_or(0, |d| d.agents.len());
+        if m < n && (self.active != m || self.adding_agent || self.adding_term || self.on_term) {
+            let before = self.shown();
+            self.active = m;
+            self.adding_agent = false;
+            self.adding_term = false;
+            self.on_term = false;
+            self.left(before);
+            cx.notify();
+        }
+    }
+
+    /// Opens terminal `t` of a desk.
+    pub fn select_term(&mut self, desk: usize, t: usize, cx: &mut Context<Self>) {
+        self.select(desk, cx);
+        let n = self.office.desks.get(desk).map_or(0, |d| d.terminals.len());
+        if t < n {
+            let before = self.shown();
+            self.term = t;
+            self.on_term = true;
+            self.adding_agent = false;
+            self.adding_term = false;
+            self.see_both = false;
+            self.left(before);
+            cx.notify();
+        }
+    }
+
+    /// The pane you clicked into: its tab becomes the open one.
+    pub fn focus_pane(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some((d, m)) = self.office.find_agent(id) {
+            self.select_agent(d, m, cx);
+        } else if let Some((d, t)) = self.office.find_terminal(id) {
+            self.select_term(d, t, cx);
+        }
+    }
+
+    pub fn toggle_see_both(&mut self, cx: &mut Context<Self>) {
+        let before = self.shown();
+        self.see_both = !self.see_both;
+        self.split = false;
+        self.on_term = false;
+        self.adding_agent = false;
+        self.adding_term = false;
+        self.left(before);
+        cx.notify();
+    }
+
+    /// The open agent and a terminal side by side.
+    pub fn toggle_split(&mut self, cx: &mut Context<Self>) {
+        let before = self.shown();
+        self.split = !self.split;
+        self.see_both = false;
+        self.adding_agent = false;
+        self.adding_term = false;
+        self.left(before);
+        cx.notify();
+    }
+
+    /// Fold the office into the rail, or open it again (D21). Remembered.
+    pub fn toggle_office(&mut self, cx: &mut Context<Self>) {
+        self.office.settings.office_collapsed = !self.office.settings.office_collapsed;
+        self.save();
+        cx.notify();
+    }
+
+    /// "New terminal": where it runs and what.
+    pub fn toggle_adding_term(&mut self, cx: &mut Context<Self>) {
+        let before = self.shown();
+        self.adding_term = !self.adding_term;
+        self.adding_agent = false;
+        self.term_in = None;
+        self.left(before);
+        cx.notify();
+    }
+
+    pub fn set_term_in(&mut self, worktree: Option<String>, cx: &mut Context<Self>) {
+        self.term_in = worktree;
+        cx.notify();
+    }
+
+    fn shown_ids(&self) -> Vec<String> {
+        self.shown()
+    }
+
+    /// Agents that were on screen and no longer are have been seen: a done
+    /// one becomes idle (SPEC §6), also when you only switch tabs.
+    fn left(&mut self, before: Vec<String>) {
+        let now = self.shown_ids();
+        for id in before.into_iter().filter(|id| !now.contains(id)) {
+            if let Some(rec) = self.records.get_mut(&id) {
+                *rec = next(rec, &Event::Seen);
+            }
+        }
+    }
+
+    /// Add agent: shows "Who should join …?", and checks for git first.
+    pub fn toggle_adding(&mut self, cx: &mut Context<Self>) {
+        let before = self.shown_ids();
+        self.adding_agent = !self.adding_agent;
+        self.adding_term = false;
+        self.left(before);
+        if self.adding_agent
+            && let Some(folder) = self.selected.and_then(|d| self.office.desks.get(d)).map(|d| d.path.clone())
+            && !self.git.contains_key(&folder)
+        {
+            let f = folder.clone();
+            cx.spawn(async move |this, cx| {
+                let is_git = cx.background_executor().spawn(async move { agents::is_git_repo(&f) }).await;
+                let _ = this.update(cx, |hq, cx| {
+                    hq.git.insert(folder, is_git);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    pub fn agent_state(&self, id: &str) -> State {
+        if !self.terminals.contains_key(id) {
+            return State::NoSession;
+        }
+        self.records.get(id).map(|r| r.state).unwrap_or(State::Idle)
+    }
+
+    /// The most urgent state at a desk (SPEC §5).
+    pub fn desk_state(&self, desk: usize) -> State {
+        self.office.desks.get(desk).map_or(State::NoSession, |d| {
+            d.agents.iter().map(|a| self.agent_state(&a.id)).max_by_key(|s| s.urgency()).unwrap_or(State::NoSession)
+        })
+    }
+
+    pub fn select(&mut self, desk: usize, cx: &mut Context<Self>) {
+        if self.selected == Some(desk) {
+            return;
+        }
+        // A done agent you looked at and left becomes idle (SPEC §6).
+        for id in self.shown_ids() {
+            if let Some(rec) = self.records.get_mut(&id) {
+                *rec = next(rec, &Event::Seen);
+            }
+        }
+        self.selected = Some(desk);
+        self.active = 0;
+        self.see_both = false;
+        self.adding_agent = false;
+        self.on_term = false;
+        self.term = 0;
+        self.split = false;
+        self.adding_term = false;
+        self.floor = desk / self.per_floor();
+        self.notice = None;
+        cx.notify();
+    }
+
+    pub fn typed(&mut self, agent: &str, cx: &mut Context<Self>) {
+        if let Some(rec) = self.records.get_mut(agent)
+            && rec.state == State::NeedsYou
+        {
+            *rec = next(rec, &Event::Typed);
+            cx.notify();
+        }
+    }
+
+    pub fn start(&mut self, desk: usize, account: String, cx: &mut Context<Self>) {
+        let Some(backend) = self.backend() else { return };
+        let Some(folder) = self.office.desks.get(desk).map(|d| d.path.clone()) else { return };
+        let Some(acct) = self.config.accounts.get(&account).cloned() else {
+            self.notice = Some(format!("no account {account:?} in config.toml"));
+            return;
+        };
+        let seats = self.office.desks[desk].agents.len();
+        if self.starting.contains(&folder) || self.missing.contains(&folder) || seats >= codes_hq_model::office::MAX_AGENTS_PER_DESK {
+            return;
+        }
+        let id = new_agent_id(&self.office.agent_ids());
+        let mut spec = agents::start_spec(&acct, &folder, &id, &self.paths);
+        spec.labels.insert("account".into(), account.clone());
+        // A second agent works in its own copy unless you chose the same
+        // folder. Whether it's a git repo is checked again just before the
+        // start, off the UI thread, so a slow first check can't skip it.
+        let joining = seats > 0;
+        let want_copy = joining && self.own_copy && self.git.get(&folder) != Some(&false);
+        let copy_name = agents::worktree_name(&self.office.desks[desk].name(), &id);
+        self.starting.push(folder.clone());
+        self.notice = None;
+        cx.notify();
+        let task = cx.spawn(async move |this, cx| {
+            let f = folder.clone();
+            let (result, worktree) = cx
+                .background_executor()
+                .spawn(async move {
+                    let worktree = (want_copy && agents::is_git_repo(&f)).then_some(copy_name);
+                    if let Some(name) = &worktree {
+                        agents::add_worktree(&mut spec, name);
+                    }
+                    if joining {
+                        eprintln!("codes-hq: second agent {:?}", spec.argv);
+                    }
+                    (backend.start(spec), worktree)
+                })
+                .await;
+            let _ = this.update(cx, |hq, cx| {
+                hq.starting.retain(|f| *f != folder);
+                match result {
+                    Ok(terminal) => {
+                        // By folder: the desk may have moved while it started.
+                        let d = hq.office.add_desk(folder.clone());
+                        let desk = &mut hq.office.desks[d];
+                        desk.last_account = Some(account.clone());
+                        desk.agents.push(AgentSlot { id: id.clone(), account, avatar: None, worktree });
+                        // The one who just joined is the one you see.
+                        if joining && hq.selected == Some(d) {
+                            hq.active = hq.office.desks[d].agents.len() - 1;
+                            hq.adding_agent = false;
+                        }
+                        hq.terminals.insert(id.clone(), terminal);
+                        let name = hq.office.desks[d].name();
+                        let second = DEMO_SECOND.iter().find(|x| x.0 == name);
+                        let state = match (hq.demo, joining) {
+                            (false, _) => State::Idle,
+                            (true, false) => demo_entry(&name).map_or(State::Idle, |x| x.2),
+                            (true, true) => second.map_or(State::Idle, |x| x.2),
+                        };
+                        hq.records.insert(id, AgentRecord { state, ..Default::default() });
+                        hq.save();
+                        if hq.demo && !joining && let Some((_, acct, _)) = second {
+                            // `starting` is cleared above, so the second can start now.
+                            hq.start(d, acct.to_string(), cx);
+                        }
+                    }
+                    Err(e) => hq.notice = Some(format!("Could not start {}: {e}", acct.command.join(" "))),
+                }
+                cx.notify();
+            });
+        });
+        task.detach();
+    }
+
+    /// Ends the program; the desk stays (SPEC §7).
+    pub fn end_session(&mut self, agent: String, cx: &mut Context<Self>) {
+        let (Some(backend), Some(terminal)) = (self.backend(), self.terminals.get(&agent).cloned()) else { return };
+        let task = cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { backend.end(&terminal) }).await;
+            let _ = this.update(cx, |hq, cx| {
+                match result {
+                    Ok(()) => hq.forget_agent(&agent),
+                    Err(e) => hq.notice = Some(format!("Could not end the session: {e}")),
+                }
+                cx.notify();
+            });
+        });
+        task.detach();
+    }
+
+    /// Opens a terminal at a desk (D19): your shell, or `command`. It runs
+    /// in `worktree` (an agent's own copy) when given, else the desk folder.
+    pub fn start_terminal(&mut self, desk: usize, command: Option<String>, worktree: Option<String>, cx: &mut Context<Self>) {
+        let Some(backend) = self.backend() else { return };
+        let Some(d) = self.office.desks.get(desk) else { return };
+        if d.terminals.len() >= MAX_TERMINALS_PER_DESK || self.missing.contains(&d.path) {
+            return;
+        }
+        let path = d.path.clone();
+        let folder = worktree.as_deref().map_or(path.clone(), |w| agents::worktree_dir(&path, w));
+        let command = command.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
+        let id = new_agent_id(&self.office.agent_ids());
+        let spec = agents::terminal_spec(&folder, &id, command.as_deref(), worktree.as_deref());
+        self.notice = None;
+        let task = cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { backend.start(spec) }).await;
+            let _ = this.update(cx, |hq, cx| {
+                match result {
+                    Ok(terminal) => {
+                        let d = hq.office.add_desk(path);
+                        hq.office.desks[d].terminals.push(TermSlot { id: id.clone(), command, worktree });
+                        hq.shells.insert(id, Shell { terminal, exit: None });
+                        if hq.selected == Some(d) {
+                            hq.term = hq.office.desks[d].terminals.len() - 1;
+                            hq.on_term = !hq.split;
+                            hq.adding_term = false;
+                        }
+                        hq.save();
+                    }
+                    Err(e) => hq.notice = Some(format!("Could not open a terminal: {e}")),
+                }
+                cx.notify();
+            });
+        });
+        task.detach();
+    }
+
+    /// Runs a terminal's command again in a fresh terminal, same tab.
+    pub fn run_again(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(backend) = self.backend() else { return };
+        let Some((d, t)) = self.office.find_terminal(&id) else { return };
+        let desk = &self.office.desks[d];
+        let slot = desk.terminals[t].clone();
+        let folder = slot.worktree.as_deref().map_or(desk.path.clone(), |w| agents::worktree_dir(&desk.path, w));
+        let spec = agents::terminal_spec(&folder, &id, slot.command.as_deref(), slot.worktree.as_deref());
+        let old = self.shells.get(&id).map(|s| s.terminal.clone());
+        let task = cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    if let Some(old) = old {
+                        let _ = backend.end(&old);
+                    }
+                    backend.start(spec)
+                })
+                .await;
+            let _ = this.update(cx, |hq, cx| {
+                match result {
+                    Ok(terminal) => {
+                        hq.shells.insert(id, Shell { terminal, exit: None });
+                    }
+                    Err(e) => hq.notice = Some(format!("Could not run it again: {e}")),
+                }
+                cx.notify();
+            });
+        });
+        task.detach();
+    }
+
+    /// Ends a terminal's program and closes its tab. Only this, or `exit`
+    /// in a shell, ever ends a terminal.
+    pub fn close_terminal(&mut self, id: String, cx: &mut Context<Self>) {
+        let backend = self.backend();
+        let terminal = self.shells.get(&id).map(|s| s.terminal.clone());
+        let task = cx.spawn(async move |this, cx| {
+            if let (Some(backend), Some(terminal)) = (backend, terminal) {
+                // Already gone is fine: the tab closes either way.
+                let _ = cx.background_executor().spawn(async move { backend.end(&terminal) }).await;
+            }
+            let _ = this.update(cx, |hq, cx| {
+                hq.shells.remove(&id);
+                if let Some((d, t)) = hq.office.find_terminal(&id) {
+                    hq.office.desks[d].terminals.remove(t);
+                    if hq.selected == Some(d) {
+                        let left = hq.office.desks[d].terminals.len();
+                        if hq.term >= t && hq.term > 0 {
+                            hq.term -= 1;
+                        }
+                        if left == 0 {
+                            hq.on_term = false;
+                            hq.split = false;
+                        }
+                    }
+                }
+                hq.save();
+                cx.notify();
+            });
+        });
+        task.detach();
+    }
+
+    /// The accent colour of a desk, by its order.
+    pub fn accent(&self, desk: usize) -> u32 {
+        theme::ACCENTS[desk % theme::ACCENTS.len()]
+    }
+
+    /// The idle animation for the header face, loaded in the background.
+    pub fn face(&mut self, avatar: &str, account: &str, mood: &str, accent: u32, cx: &mut Context<Self>) -> Option<Arc<Loaded>> {
+        self.sprite(ImageKey::Sheet { name: format!("{avatar}_{account}_{mood}"), accent }, cx)
+    }
+
+    /// A pixel character enlarged `n` times (for the panels in pixel style).
+    pub fn face_px(&mut self, avatar: &str, account: &str, mood: &str, accent: u32, n: u32, cx: &mut Context<Self>) -> Option<Arc<Loaded>> {
+        self.sprite(ImageKey::PixelSheet { name: format!("{avatar}_{account}_{mood}"), accent, n }, cx)
+    }
+
+    fn sprite(&mut self, key: ImageKey, cx: &mut Context<Self>) -> Option<Arc<Loaded>> {
+        let mut images = std::mem::take(&mut self.images);
+        let face = images.get(key, cx, |hq: &mut Hq| &mut hq.images);
+        self.images = images;
+        face
+    }
+}

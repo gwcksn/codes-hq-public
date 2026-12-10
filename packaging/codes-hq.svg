@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Codes HQ icon: original art. An isometric desk with a terminal screen
+     on a floor tile, in the app's own colours (theme.rs, RENDERING.md). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#2B2340"/>
+  <!-- floor tile -->
+  <path d="M128 104 L224 160 L128 216 L32 160 Z" fill="#BFE9E0"/>
+  <path d="M32 160 L128 216 L128 226 L32 170 Z" fill="#8FCFC2"/>
+  <path d="M224 160 L128 216 L128 226 L224 170 Z" fill="#A9DDD2"/>
+  <!-- desk top and sides -->
+  <path d="M128 118 L196 157 L128 196 L60 157 Z" fill="#EBC08A"/>
+  <path d="M60 157 L128 196 L128 212 L60 173 Z" fill="#C79862"/>
+  <path d="M196 157 L128 196 L128 212 L196 173 Z" fill="#A5794A"/>
+  <!-- monitor -->
+  <path d="M92 70 L164 112 L164 160 L92 118 Z" fill="#1E1B3A" stroke="#FFD34F" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M128 140 L128 162 L140 169" fill="none" stroke="#FFD34F" stroke-width="6" stroke-linecap="round"/>
+  <!-- prompt: >_ -->
+  <path d="M106 92 L120 108 L106 113" fill="none" stroke="#B7E86A" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M128 128 L146 138" fill="none" stroke="#B7E86A" stroke-width="7" stroke-linecap="round"/>
+  <!-- a waiting dot -->
+  <circle cx="196" cy="64" r="18" fill="#FFA04D"/>
+</svg>

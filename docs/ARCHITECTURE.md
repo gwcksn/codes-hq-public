@@ -1,0 +1,169 @@
+# Architecture
+
+```
+┌──────────────────────── codes-hq (GPUI) ────────────────────────┐
+│  office view            terminal view            dialogs        │
+│      │                        │                                 │
+│      └──────── model: desks, agents, states ────────┘           │
+│                  │                          │                   │
+│           SessionBackend trait        state watcher             │
+└──────────────────┼──────────────────────────┼───────────────────┘
+                   │ unix socket              │ reads files
+             herdr-core (hc)          ~/.local/state/codes-hq/agents/*.json
+                   │ runs                      ▲ writes
+              claude / cwork ── hooks ── codes-hq-hook
+```
+
+## Crates
+
+| Crate | Job | May depend on |
+|---|---|---|
+| `crates/model` | Desks, agents, states, layout maths, saving. Pure Rust, no GPUI, no I/O except the save file | – |
+| `crates/backend` | `SessionBackend`, the herdr-core client, a `FakeBackend` for `--demo` and tests | `model`, `sheprd-terminal` |
+| `crates/hook` | The tiny `codes-hq-hook` program that Claude Code runs | `model` |
+| `crates/app` | Binary `codes-hq`: window, office, terminal painter, dialogs | all |
+
+Keep `model` heavily tested. It holds all the rules that are easy to get wrong.
+
+## SessionBackend
+
+```rust
+pub trait SessionBackend: Send + Sync {
+    fn start(&self, spec: StartSpec) -> Result<TerminalId>;   // cwd, argv, env, labels, size
+    fn list(&self) -> Result<Vec<TerminalInfo>>;              // used at startup to re-attach
+    fn attach(&self, id: &TerminalId, size: Size) -> Result<Attachment>; // bytes out, input + resize in
+    fn end(&self, id: &TerminalId) -> Result<()>;
+    fn events(&self) -> Receiver<BackendEvent>;               // Finished, Lost, Reconnected
+}
+```
+
+A sketch, not a contract: adjust it in M1. Calls may block, so call them from a background thread and send results to the UI over a channel.
+
+## herdr-core
+
+The protocol is in `docs/reference/herdr-core-api.upstream.md`, and every method is in `herdr-core.openrpc.json`.
+
+- **Socket:** `$XDG_RUNTIME_DIR/herdr-core/codes-hq.sock` (session `codes-hq`). `HC_SOCKET` overrides it.
+- **Start it** if the socket doesn't answer: run `herdr-core server start --json` with `HC_SESSION=codes-hq`. It returns once the core is listening. Don't ship our own copy yet.
+- **Connect:** newline JSON-RPC, then `hello {"framed": true}`. After the reply, every message is a frame: `[channel u32 LE][kind u8][len u32 LE][payload]`.
+- **Start an agent:** `terminal.run`:
+
+```json
+{
+  "argv": ["claude", "--settings", "/home/you/.local/state/codes-hq/hooks.json"],
+  "cwd": "/home/you/Codes/bakery",
+  "env": {"CODES_HQ_AGENT": "a7f3c2"},
+  "labels": {"app": "codes-hq", "agent": "a7f3c2"},
+  "no_parent": true,
+  "size": {"cols": 100, "rows": 40}
+}
+```
+
+- **Show it:** `terminal.attach {terminal, cols, rows, history: 2000}` returns a channel. DATA frames carry the program's raw output. Give CREDIT back as you consume it (a stream starts with 256 KiB). Send keys as DATA and size changes as RESIZE.
+- **Only attach what is on screen.** Other agents keep running without a viewer. Detach with CLOSE.
+- **Watch it:** `events.subscribe {labels: {"app": "codes-hq"}}`. Use `finished` and `lost`. After a `missed` notification or a reconnect, take the new snapshot and drop older events by `seq`.
+- **End it:** `terminal.kill`, then `terminal.rm`.
+
+`crates/sheprd-core-client` in Sheprd is a complete client of this protocol. It pulls in many other Sheprd crates, so write a small one of our own and use theirs as the reference.
+
+## Terminal emulation and painting
+
+- `sheprd-terminal` and `sheprd-protocol` as git dependencies pinned to revision `bcd4f446fd1afcf82475cf7637496d1f8570b908` of `github.com/sheprd-labs/sheprd`.
+- One `Emulator` per attached agent: `feed(bytes)`, then `take_damage()` gives full frames or changed rows. `encode()` turns key, mouse and paste events into bytes.
+- The painter draws cells with GPUI. Study `crates/sheprd-gpui/src/terminal_painter/` first: batch background runs, cache shaped glyph runs and repaint only changed rows.
+- Feed emulators on a background thread. Wake the UI at most once per frame, however much output arrives.
+
+## Agent states
+
+### Who reports what
+
+`crates/hook` builds `codes-hq-hook`. Claude Code runs it with the event JSON on stdin. It reads `CODES_HQ_AGENT` from the environment, and then writes `agents/<id>.json` through a temporary file and a rename, so readers never see half a file. It must finish in a few milliseconds, print nothing and always exit 0: a broken hook must never disturb Claude.
+
+The app watches the `agents/` folder (`notify` crate) and also reads it at startup. That is how states stay right after the app was closed.
+
+herdr-core starts programs from the **login** environment, not the app's. So the app also passes `CODES_HQ_STATE_DIR` to every agent, and the hook writes there. Otherwise a different `XDG_STATE_HOME` or `CODES_HQ_HOME` would split the two.
+
+`hooks.json` is written by the app at startup and passed with `--settings`, so the user's own Claude settings stay untouched. A template is in `docs/reference/hooks.template.json`.
+
+**Check in M0:** that hooks inside a `--settings` file really run. The hooks docs show `--settings` only for turning hooks off. If it doesn't work, package the hooks as a local Claude Code plugin instead. Don't edit `~/.claude/settings.json`.
+
+### Rules
+
+| Event | New state |
+|---|---|
+| `SessionStart` | idle, unless already working (it also fires after a compaction) |
+| `UserPromptSubmit` | working; keep the first line of the prompt as the task |
+| `PostToolUse`, `PostToolUseFailure` | working, if it was "needs you" |
+| `PermissionRequest` | needs you; keep the tool name and command for the waiting bar |
+| `Notification`: `permission_prompt`, `agent_needs_input`, `elicitation_dialog` | needs you |
+| `Notification`: `idle_prompt` | idle, only if it was working. This cleans up after you interrupt Claude, when no `Stop` arrives |
+| `Stop` | done |
+| `StopFailure` | needs you, with the error as the text |
+| `SessionEnd`, except reason `clear` or `resume` | no session (added in M1: the program is leaving, a moment before herdr-core's `finished`) |
+| herdr-core `finished` | no session |
+| You viewed a done agent and moved on | idle |
+| You type in the terminal while it "needs you" | working for now; a new `PermissionRequest` sets it back |
+
+- Ignore events with an `agent_id`: they come from a subagent. The exception is `PermissionRequest`, which still needs you.
+- Every write carries a timestamp. An older one never replaces a newer one.
+- "Seen" and "typed" are decided by the app, so they're kept in the app's own state, not in the hook file.
+
+Write this as one pure function, `fn next(state, event) -> state`, in `model`, with a test per row.
+
+## A second agent in its own copy
+
+Add `--worktree <name>` to Claude's arguments, with a short unique name such as `bakery-2`. Claude Code creates the worktree and the branch itself. Only offer it when `git -C <folder> rev-parse` succeeds. Never delete a worktree from this app.
+
+## A dev copy beside the installed app
+
+`CODES_HQ_SESSION` names the herdr-core session (default `codes-hq`). `just dev` sets it to `codes-hq-dev` and `CODES_HQ_HOME` to `~/.local/share/codes-hq-dev`, and the window's app id becomes `codes-hq-dev` ("Codes HQ (dev)"). The dev copy then has its own office, agents, states and hooks file, and can't see or end the installed app's agents. Both apps can run at once.
+
+## Terminals at a desk (D19)
+
+Started by `agents::terminal_spec`: `[$SHELL]` for a shell, `[$SHELL, "-lc", command]` for a command, so the exit code herdr-core reports is the command's own. Labels: `app`, `terminal: <id>`, and `command` / `worktree` when set. No `account` label, so they are never taken for agents. Saved in `office.json` as the desk's `terminals`; at startup they are matched by the `terminal` label, and an unknown one gets its desk from its folder (a worktree belongs to the desk that holds it). Finished terminals stay listed with their exit code until **Close** ends them, but herdr-core refuses to attach one (`finished`), so the UI keeps every running command attached in the background (`Root::kept`).
+
+## Accounts
+
+`~/.config/codes-hq/config.toml`, created on first run:
+
+```toml
+[accounts.claude]
+label = "Personal account"
+command = ["claude"]
+
+# A second login (commented out in a new file). Gilang's is `cwork`, a
+# script that sets CLAUDE_CONFIG_DIR; this works without the script:
+# [accounts.work]
+# label = "Work account"
+# command = ["claude"]
+# env = { CLAUDE_CONFIG_DIR = "/home/you/.claude-work" }
+# outfit = "tie"      # "casual" or "tie" (D27); left out, accounts take turns
+
+[terminal]
+font = "Lilex"
+size = 12
+```
+
+## What is saved
+
+| File | Content |
+|---|---|
+| `~/.config/codes-hq/config.toml` | Accounts, terminal font, places. Edited by hand |
+| `~/.local/state/codes-hq/office.json` | Desks in order, last account, avatars, settings, divider position |
+| `~/.local/state/codes-hq/agents/<id>.json` | Last reported state of each agent |
+| `~/.local/state/codes-hq/hooks.json` | Generated |
+
+At startup: load `office.json`, call `list()` for terminals with our label, match them to desks by agent id, then read the state files. A terminal without a desk gets its desk back from its folder.
+
+## Speed targets
+
+Measured on the Zenbook with a release build:
+
+| What | Target |
+|---|---|
+| Start to first frame | under 300 ms |
+| 11 animated agents, nothing printing | under 5% of one CPU core |
+| 4 agents printing at full speed | no dropped frames in the office, key press to screen under 30 ms |
+| Window hidden or on another workspace | no animation work at all |
+
+Animations run at 15 fps in 3D and 2–6 fps in pixel, from one shared timer that repaints only the office. Don't call `request_animation_frame` all the time: it would redraw at the screen's full rate.

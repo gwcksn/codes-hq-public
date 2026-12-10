@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Codes HQ</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700&family=JetBrains+Mono:wght@400;700&family=Jersey+10&display=swap">
+<style>
+body{margin:0}
+a{color:#2B2340}a:hover{color:#5A35D8}
+@keyframes floatUp{0%{transform:translateY(0);opacity:0}15%{opacity:1}100%{transform:translateY(-52px);opacity:0}}
+@keyframes popIn{0%{transform:translateY(-40px) scale(.7);opacity:0}70%{transform:translateY(4px) scale(1.05);opacity:1}100%{transform:none}}
+@keyframes nudge{0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-7px)}}
+input::placeholder{color:#A79FC0;opacity:1}
+@keyframes pxUp{0%{transform:translateY(0);opacity:0}12%{opacity:1}80%{opacity:1}100%{transform:translateY(-12px);opacity:0}}
+@keyframes pxIn{from{transform:translateY(-36px)}to{transform:none}}
+@keyframes pxHop{0%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #7B4DFF;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div ref="{{rootRef}}" style="position: relative; height: 100vh; min-height: 600px; display: flex; flex-direction: {{dir}}; overflow: hidden; background: #F4F1F8; font-family: 'Nunito', sans-serif; color: #2B2340">
+
+  <main style="flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 16px 20px 8px 24px">
+      <div style="display: flex; flex-direction: column; gap: 2px">
+        <h1 style="margin: 0; font-family: {{titleFont}}; font-weight: {{titleW}}; font-size: {{titleS}}; line-height: 31px">Codes HQ</h1>
+        <span style="font-size: 14px; color: #5E536C">{{countText}}</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <sc-for list="{{chips}}" as="c" hint-placeholder-count="4">
+          <button type="button" onClick="{{c.go}}" title="{{c.tip}}" style="display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: none; border-radius: 999px; background: {{c.bg}}; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 15px; color: #2B2340; cursor: pointer"><span style="width: 10px; height: 10px; border-radius: 50%; background: {{c.dot}}"></span>{{c.text}}</button>
+        </sc-for>
+        <sc-if value="{{hasProject}}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{openAdd}}" style="min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 13px; border: none; border-radius: 999px; background: #2B2340; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 15px; color: #FFFFFF; cursor: pointer"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"></path></svg>Add project</button></sc-if>
+        <button type="button" onClick="{{openSettings}}" aria-label="Settings" title="Settings" style="width: 44px; height: 44px; padding: 0; border: none; border-radius: 50%; background: #FFFFFF; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#2B2340" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path></svg></button>
+      </div>
+    </header>
+
+    <div ref="{{stageRef}}" style="flex: 1 1 0; min-height: 0; position: relative; overflow: hidden">
+      <sc-if value="{{is3d}}" hint-placeholder-val="{{ true }}">
+      <div style="position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; transform: {{stageT}}; transition: transform 0.6s ease-in-out">
+        <sc-for list="{{slabs}}" as="f" hint-placeholder-count="0"><svg width="10" height="10" viewBox="0 0 10 10" style="position: absolute; left: 0; top: {{f.top}}; overflow: visible" aria-hidden="true"><polygon points="{{room.slabL}}" fill="#ADA8B8"></polygon><polygon points="{{room.slabR}}" fill="#C7C1D3"></polygon><polygon points="{{room.gapL}}" fill="#DCD2F2"></polygon><polygon points="{{room.gapR}}" fill="#EAE4F5"></polygon></svg></sc-for>
+        <svg width="10" height="10" viewBox="0 0 10 10" style="position: absolute; left: 0; top: 0; overflow: visible" aria-hidden="true"><polygon points="{{room.slabL}}" fill="#ADA8B8"></polygon><polygon points="{{room.slabR}}" fill="#C7C1D3"></polygon><polygon points="{{room.floor}}" fill="#E2F3EF"></polygon><polygon points="{{room.wallL}}" fill="#F3EEFA"></polygon><polygon points="{{room.wallR}}" fill="#FBF8FF"></polygon><polygon points="{{room.trim}}" fill="#FFFFFF" stroke="#D9D2E6" stroke-width="1"></polygon></svg>
+        <sc-for list="{{windows}}" as="q" hint-placeholder-count="1"><div style="position: absolute; left: {{q.left}}; top: {{q.top}}; width: 0; height: 0"><svg width="120" height="220" viewBox="-290 -10 120 220" style="position: absolute; left: -290px; top: -10px; overflow: visible" aria-hidden="true"><polygon points="-174.6,56.0 -276.4,114.8 -276.4,53.2 -174.6,-5.6" fill="#CFE6FF"></polygon><polygon points="-184.3,61.6 -203.7,72.8 -203.7,42.0 -184.3,30.8" fill="#B6D0F2"></polygon><polygon points="-237.7,92.4 -261.9,106.4 -261.9,64.4 -237.7,50.4" fill="#B6D0F2"></polygon><polygon points="-174.6,56.0 -276.4,114.8 -276.4,53.2 -174.6,-5.6" fill="none" stroke="#FFFFFF" stroke-width="4"></polygon><polyline points="-225.5,85.4 -225.5,23.8" stroke="#FFFFFF" stroke-width="4"></polyline></svg></div></sc-for>
+        <svg width="160" height="160" viewBox="160 -10 160 160" style="position: absolute; left: 160px; top: -10px; overflow: visible" aria-hidden="true"><defs><linearGradient id="wave" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4E90FF"></stop><stop offset="0.5" stop-color="#9BD82E"></stop><stop offset="1" stop-color="#EE6FA6"></stop></linearGradient></defs><polygon points="179.5,58.8 300.7,128.8 300.7,67.2 179.5,-2.8" fill="#1E1B3A"></polygon><path d="M189.2 39.2 Q 213.4 22.4 237.7 61.6 T 291.0 86.8" fill="none" stroke="url(#wave)" stroke-width="5" stroke-linecap="round"></path><path d="M189.2 47.6 Q 218.2 44.8 242.5 81.2 T 291.0 100.8" fill="none" stroke="#FF7FB8" stroke-width="3" stroke-linecap="round" opacity="0.8"></path></svg>
+        <sc-if value="{{room.c3}}" hint-placeholder-val="{{ true }}"><svg width="130" height="130" viewBox="330 60 130 130" style="position: absolute; left: 330px; top: 60px; overflow: visible" aria-hidden="true"><polygon points="344.3,137.2 371.0,152.6 371.0,119.0 344.3,103.6" fill="#FF8CC0"></polygon><polygon points="380.7,158.2 407.4,173.6 407.4,140.0 380.7,124.6" fill="#FFC93C"></polygon><polygon points="417.1,179.2 443.8,194.6 443.8,161.0 417.1,145.6" fill="#2DC4CA"></polygon></svg></sc-if>
+        <sc-if value="{{room.c4}}" hint-placeholder-val="{{ false }}"><svg width="130" height="130" viewBox="480 160 130 130" style="position: absolute; left: 480px; top: 160px; overflow: visible" aria-hidden="true"><polygon points="494.7,238.0 582.0,288.4 582.0,232.4 494.7,182.0" fill="#FFFFFF"></polygon><polygon points="500.5,235.8 576.2,279.4 576.2,234.6 500.5,191.0" fill="#FFE08A"></polygon><polygon points="500.5,235.8 576.2,279.4 576.2,265.4 500.5,221.8" fill="#2DC4CA"></polygon><polygon points="523.8,224.0 543.2,235.2 543.2,224.0 523.8,212.8" fill="#FF6B6B"></polygon></svg></sc-if>
+        <svg width="310" height="290" viewBox="-150 -90 310 290" style="position: absolute; left: -150px; top: -90px; overflow: visible" aria-hidden="true"><polygon points="0.0,8.4 147.9,93.8 0.0,179.2 -147.9,93.8" fill="#EBD6B8"></polygon><polygon points="-26.7,26.6 104.3,102.2 104.3,67.5 -26.7,-8.1" fill="#966B43"></polygon><polygon points="133.4,85.4 104.3,102.2 104.3,67.5 133.4,50.7" fill="#AC7A4D"></polygon><polygon points="2.4,-24.9 133.4,50.7 104.3,67.5 -26.7,-8.1" fill="#C98F5A"></polygon><polygon points="-31.5,-8.1 104.3,70.3 104.3,65.8 -31.5,-12.6" fill="#BFB6A7"></polygon><polygon points="138.2,50.7 104.3,70.3 104.3,65.8 138.2,46.2" fill="#DBD0BF"></polygon><polygon points="2.4,-32.2 138.2,46.2 104.3,65.8 -31.5,-12.6" fill="#FFF3DF"></polygon><polygon points="-5.8,-7.8 25.7,10.4 25.7,-20.4 -5.8,-38.6" fill="#AB3639"></polygon><polygon points="45.1,-0.8 25.7,10.4 25.7,-20.4 45.1,-31.6" fill="#C43D42"></polygon><polygon points="13.6,-49.8 45.1,-31.6 25.7,-20.4 -5.8,-38.6" fill="#E5484D"></polygon><polygon points="-1.0,-11.8 20.9,0.8 20.9,-12.0 -1.0,-24.6" fill="#3A3155"></polygon><polygon points="43.6,16.8 53.3,22.4 53.3,11.2 43.6,5.6" fill="#BFBFBF"></polygon><polygon points="63.0,16.8 53.3,22.4 53.3,11.2 63.0,5.6" fill="#DBDBDB"></polygon><polygon points="53.4,-0.0 63.0,5.6 53.3,11.2 43.6,5.6" fill="#FFFFFF"></polygon><polygon points="60.6,26.6 70.3,32.2 70.3,21.0 60.6,15.4" fill="#BF962D"></polygon><polygon points="80.0,26.6 70.3,32.2 70.3,21.0 80.0,15.4" fill="#DBAC33"></polygon><polygon points="70.3,9.8 80.0,15.4 70.3,21.0 60.6,15.4" fill="#FFC93C"></polygon><polygon points="77.6,36.4 87.3,42.0 87.3,30.8 77.6,25.2" fill="#219397"></polygon><polygon points="97.0,36.4 87.3,42.0 87.3,30.8 97.0,25.2" fill="#26A8AD"></polygon><polygon points="87.3,19.6 97.0,25.2 87.3,30.8 77.6,25.2" fill="#2DC4CA"></polygon><polygon points="100.7,50.4 111.5,56.7 111.5,45.7 100.7,39.4" fill="#AE7B5B"></polygon><polygon points="122.4,50.4 111.5,56.7 111.5,45.7 122.4,39.4" fill="#C78D68"></polygon><polygon points="111.5,33.2 122.4,39.4 111.5,45.7 100.7,39.4" fill="#E8A57A"></polygon><circle cx="111.5" cy="30.0" r="10.5" fill="#58B368"></circle><circle cx="107.3" cy="24.4" r="6.3" fill="#7CCB7E"></circle><polygon points="-114.0,85.4 -84.9,102.2 -84.9,85.4 -114.0,68.6" fill="#5C39BF"></polygon><polygon points="-26.7,68.6 -84.9,102.2 -84.9,85.4 -26.7,51.8" fill="#6942DB"></polygon><polygon points="-55.8,35.0 -26.7,51.8 -84.9,85.4 -114.0,68.6" fill="#7B4DFF"></polygon><polygon points="-121.2,81.2 -111.6,86.8 -111.6,50.4 -121.2,44.8" fill="#5C39BF"></polygon><polygon points="-53.4,53.2 -111.6,86.8 -111.6,50.4 -53.4,16.8" fill="#6942DB"></polygon><polygon points="-63.1,11.2 -53.4,16.8 -111.6,50.4 -121.2,44.8" fill="#7B4DFF"></polygon><polygon points="-41.2,110.6 -7.3,130.2 -7.3,110.0 -41.2,90.4" fill="#A87C52"></polygon><polygon points="24.2,112.0 -7.3,130.2 -7.3,110.0 24.2,91.8" fill="#C08E5E"></polygon><polygon points="-9.7,72.2 24.2,91.8 -7.3,110.0 -41.2,90.4" fill="#E0A66E"></polygon><polygon points="-16.0,89.9 -7.3,94.9 -7.3,87.1 -16.0,82.0" fill="#BFBFBF"></polygon><polygon points="1.5,89.9 -7.3,94.9 -7.3,87.1 1.5,82.0" fill="#DBDBDB"></polygon><polygon points="-7.3,77.0 1.5,82.0 -7.3,87.1 -16.0,82.0" fill="#FFFFFF"></polygon></svg>
+        <sc-for list="{{plants}}" as="q" hint-placeholder-count="2"><div style="position: absolute; left: {{q.left}}; top: {{q.top}}; width: 0; height: 0"><svg width="60" height="90" viewBox="-30 -70 60 90" style="position: absolute; left: -30px; top: -70px; overflow: visible" aria-hidden="true"><polygon points="-20.2,0.0 0.0,11.6 0.0,-8.7 -20.2,-20.4" fill="#AE7B5B"></polygon><polygon points="20.2,0.0 0.0,11.6 0.0,-8.7 20.2,-20.4" fill="#C78D68"></polygon><polygon points="0.0,-32.0 20.2,-20.4 0.0,-8.7 -20.2,-20.4" fill="#E8A57A"></polygon><circle cx="0.0" cy="-37.9" r="19.5" fill="#58B368"></circle><circle cx="-7.8" cy="-48.3" r="11.7" fill="#7CCB7E"></circle></svg></div></sc-for>
+        <sc-for list="{{desks}}" as="d" hint-placeholder-count="5"><div style="position: absolute; left: {{d.ox}}; top: {{d.oy}}; width: 0; height: 0; z-index: {{d.dz}}"><svg width="290" height="240" viewBox="-140 -70 290 240" style="position: absolute; left: -140px; top: -70px; overflow: visible" aria-hidden="true"><polygon points="0.0,5.6 128.5,79.8 0.0,154.0 -128.5,79.8" fill="{{d.rug}}" stroke="{{d.ring}}" stroke-width="4" stroke-linejoin="round"></polygon><polygon points="-38.8,42.0 60.6,99.4 60.6,71.4 -38.8,14.0" fill="#B09067"></polygon><polygon points="101.9,75.6 60.6,99.4 60.6,71.4 101.9,47.6" fill="#CAA576"></polygon><polygon points="2.4,-9.8 101.9,47.6 60.6,71.4 -38.8,14.0" fill="#EBC08A"></polygon><polygon points="32.5,17.6 88.3,49.8 88.3,19.6 32.5,-12.6" fill="#2B243F"></polygon><polygon points="92.1,47.6 88.3,49.8 88.3,19.6 92.1,17.4" fill="#312A49"></polygon><polygon points="36.4,-14.8 92.1,17.4 88.3,19.6 32.5,-12.6" fill="#3A3155"></polygon><polygon points="35.4,15.4 85.4,44.2 85.4,21.8 35.4,-7.0" fill="{{d.scr}}"></polygon><polygon points="17.9,37.2 54.3,58.2 54.3,56.6 17.9,35.6" fill="#B7B4BA"></polygon><polygon points="66.0,51.5 54.3,58.2 54.3,56.6 66.0,49.8" fill="#D1CFD5"></polygon><polygon points="29.6,28.8 66.0,49.8 54.3,56.6 17.9,35.6" fill="#F4F1F8"></polygon><g display="{{d.v0}}"><polygon points="-5.9,4.8 3.4,10.1 3.4,0.7 -5.9,-4.6" fill="#AE7B5B"></polygon><polygon points="12.7,4.8 3.4,10.1 3.4,0.7 12.7,-4.6" fill="#C78D68"></polygon><polygon points="3.4,-10.0 12.7,-4.6 3.4,0.7 -5.9,-4.6" fill="#E8A57A"></polygon><circle cx="3.4" cy="-12.7" r="9.0" fill="#58B368"></circle><circle cx="-0.2" cy="-17.5" r="5.4" fill="#7CCB7E"></circle></g><g display="{{d.v1}}"><polygon points="-14.6,8.4 2.4,18.2 2.4,12.6 -14.6,2.8" fill="#BF6990"></polygon><polygon points="17.0,9.8 2.4,18.2 2.4,12.6 17.0,4.2" fill="#DB78A5"></polygon><polygon points="0.0,-5.6 17.0,4.2 2.4,12.6 -14.6,2.8" fill="#FF8CC0"></polygon><polygon points="-12.1,3.1 1.9,11.2 1.9,6.7 -12.1,-1.4" fill="#3A6CBF"></polygon><polygon points="14.1,4.2 1.9,11.2 1.9,6.7 14.1,-0.3" fill="#437BDB"></polygon><polygon points="0.0,-8.4 14.1,-0.3 1.9,6.7 -12.1,-1.4" fill="#4E90FF"></polygon></g><g display="{{d.v2}}"><polygon points="-7.3,7.0 0.0,11.2 0.0,1.1 -7.3,-3.1" fill="#BF962D"></polygon><polygon points="7.3,7.0 0.0,11.2 0.0,1.1 7.3,-3.1" fill="#DBAC33"></polygon><polygon points="0.0,-7.3 7.3,-3.1 0.0,1.1 -7.3,-3.1" fill="#FFC93C"></polygon></g><polygon points="-60.6,74.2 -36.4,88.2 -36.4,71.4 -60.6,57.4" fill="{{d.t1}}"></polygon><polygon points="-12.1,74.2 -36.4,88.2 -36.4,71.4 -12.1,57.4" fill="{{d.t2}}"></polygon><polygon points="-36.4,43.4 -12.1,57.4 -36.4,71.4 -60.6,57.4" fill="{{d.trim}}"></polygon><polygon points="-60.6,57.4 -36.4,71.4 -36.4,53.5 -60.6,39.5" fill="{{d.t1}}"></polygon><polygon points="-33.0,69.4 -36.4,71.4 -36.4,53.5 -33.0,51.5" fill="{{d.t2}}"></polygon><polygon points="-57.2,37.5 -33.0,51.5 -36.4,53.5 -60.6,39.5" fill="{{d.trim}}"></polygon></svg></div></sc-for>
+        <sc-if value="{{ghost}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{openAdd}}" aria-label="Add project" style="position: absolute; left: {{ghost.left}}; top: {{ghost.top}}; margin: -10px 0 0 -140px; width: 290px; height: 180px; clip-path: polygon(140px 18px, 262px 90px, 140px 162px, 18px 90px); padding: 0; border: none; background: none; cursor: pointer; z-index: 90"><svg width="290" height="180" viewBox="-140 -10 290 180" style="position: absolute; left: 0; top: 0; overflow: visible" aria-hidden="true"><polygon points="0.0,11.2 118.8,79.8 0.0,148.4 -118.8,79.8" fill="#FFFFFF" fill-opacity="0.55" stroke="#7FA9A0" stroke-width="3" stroke-dasharray="10 8" stroke-linejoin="round"></polygon><circle cx="0.0" cy="79.5" r="25" fill="#FFFFFF" stroke="#2B2340" stroke-width="3"></circle><path d="M-10.0 79.5h20M0.0 69.5v20" stroke="#2B2340" stroke-width="4" stroke-linecap="round"></path></svg></button></sc-if>
+        <sc-for list="{{desks}}" as="d" hint-placeholder-count="15">
+          <div style="position: absolute; left: {{d.left}}; top: {{d.top}}; width: 0; height: 0; z-index: {{d.z}}">
+            <sc-if value="{{d.working}}" hint-placeholder-val="{{ false }}">
+              <span aria-hidden="true" style="white-space: nowrap; position: absolute; left: 34px; top: -118px; font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 19px; color: #1B42D8; opacity: 0; animation: floatUp 3s ease-out 0s infinite">{ }</span>
+              <span aria-hidden="true" style="white-space: nowrap; position: absolute; left: 58px; top: -108px; font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 19px; color: #1B42D8; opacity: 0; animation: floatUp 3s ease-out 1s infinite">&gt;_</span>
+              <span aria-hidden="true" style="white-space: nowrap; position: absolute; left: 80px; top: -98px; font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 19px; color: #1B42D8; opacity: 0; animation: floatUp 3s ease-out 2s infinite">+1</span>
+            </sc-if>
+            <button type="button" onClick="{{d.pick}}" aria-label="{{d.aria}}" style="position: absolute; left: -75px; top: -108px; width: {{d.hitW}}; height: {{d.hitH}}; padding: 0; border: none; background: none; cursor: pointer; color: inherit">
+              <span style="position: absolute; left: {{d.tagX}}; top: {{d.tagY}}; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; white-space: nowrap; padding: 5px 14px; border-radius: 999px; background: {{d.tagBg}}; color: {{d.tagFg}}; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 20px; line-height: 1.2"><span style="display: flex; gap: 4px"><sc-for list="{{d.dots}}" as="t" hint-placeholder-count="1"><span style="width: 11px; height: 11px; border-radius: 50%; background: {{t.c}}"></span></sc-for></span><span style="max-width: 220px; overflow: hidden; text-overflow: ellipsis">{{d.n}}</span></span>
+            </button>
+            <sc-if value="{{d.empty}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{d.quick}}" aria-label="{{d.quickAria}}" title="{{d.quickAria}}" style="position: absolute; left: -24px; top: -74px; width: 48px; height: 48px; padding: 0; border: 3px solid #2B2340; border-radius: 50%; background: #FFFFFF; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="22" height="22" viewBox="0 0 22 22" stroke="#2B2340" stroke-width="3.4" stroke-linecap="round" aria-hidden="true"><path d="M11 3v16M3 11h16"></path></svg></button></sc-if>
+            <sc-for list="{{d.agents}}" as="a" hint-placeholder-count="1">
+              <button type="button" onClick="{{a.pick}}" aria-label="{{a.aria}}" style="position: absolute; left: {{a.x}}; top: {{a.y}}; width: {{a.w}}; height: {{a.h}}; padding: 0; border: none; background: none; cursor: pointer; color: inherit">
+                <span style="position: absolute; left: 0; top: 0; animation: popIn 0.5s ease-out">
+                  <dc-import name="Agent" avatar="{{a.avatar}}" mood="{{a.st}}" account="{{a.acct}}" trim="{{a.trim}}" size="{{a.size}}" hint-size="100px,108px"></dc-import>
+                </span>
+                <sc-if value="{{a.num}}" hint-placeholder-val="{{ false }}">
+                  <span style="position: absolute; left: 50%; bottom: -5px; transform: translateX(-50%); width: 25px; height: 25px; box-sizing: border-box; border: 2px solid #2B2340; border-radius: 50%; background: {{a.numBg}}; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 16px; line-height: 21px; text-align: center; color: #2B2340">{{a.num}}</span>
+                </sc-if>
+                <sc-if value="{{a.bubble}}" hint-placeholder-val="{{ false }}">
+                  <span style="position: absolute; left: {{a.bubX}}; top: -30px; transform: translateX(-50%); white-space: nowrap; padding: 7px 16px; border-radius: 18px 18px 18px 5px; background: {{a.bubBg}}; box-shadow: 0 5px 14px rgba(43,35,64,0.22); font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 22px; line-height: 1.2; color: #2B2340; animation: nudge 1.4s ease-in-out infinite">{{a.bubText}}</span>
+                </sc-if>
+              </button>
+            </sc-for>
+          </div>
+        </sc-for>
+      </div>
+      <sc-if value="{{manyFloors}}" hint-placeholder-val="{{ false }}">
+        <nav aria-label="Floors" style="position: absolute; left: 24px; top: 8px; z-index: 5; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 20px; background: #FFFFFF; box-shadow: 0 3px 10px rgba(43,35,64,0.12)">
+          <sc-for list="{{floors}}" as="f" hint-placeholder-count="2"><button type="button" onClick="{{f.pick}}" aria-pressed="{{f.on}}" style="min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 0 14px; border: none; border-radius: 14px; background: {{f.bg}}; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 16px; color: #2B2340; cursor: pointer">{{f.t}}<span style="display: flex; gap: 4px"><sc-for list="{{f.dots}}" as="t" hint-placeholder-count="2"><span style="width: 10px; height: 10px; border-radius: 50%; background: {{t.c}}"></span></sc-for></span></button></sc-for>
+        </nav>
+      </sc-if>
+      <sc-if value="{{hasProject}}" hint-placeholder-val="{{ true }}">
+      <div style="position: absolute; right: 16px; top: 8px; z-index: 5; display: flex; flex-direction: column; gap: 8px">
+        <button type="button" onClick="{{zoomDesk}}" aria-label="Zoom to this desk" title="Zoom to this desk" style="width: 44px; height: 44px; padding: 0; border: none; border-radius: 50%; background: #FFFFFF; box-shadow: 0 3px 10px rgba(43,35,64,0.12); display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2B2340" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L21 21M10.5 7.8v5.4M7.8 10.5h5.4"></path></svg></button>
+        <button type="button" onClick="{{zoomAll}}" aria-label="Show the whole office" title="Show the whole office" style="width: 44px; height: 44px; padding: 0; border: none; border-radius: 50%; background: #FFFFFF; box-shadow: 0 3px 10px rgba(43,35,64,0.12); display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2B2340" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button>
+      </div>
+      </sc-if>
+      </sc-if>
+      <sc-if value="{{isPixel}}" hint-placeholder-val="{{ false }}">
+      <div ref="{{scrollRef}}" style="position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow-y: auto; overflow-x: hidden">
+        <div style="position: relative; width: {{pxW}}; height: {{pxH}}; margin: {{pxTop}} auto 0; overflow: hidden">
+        <div style="position: absolute; left: 0; top: 0; width: {{artW}}; height: {{artH}}; transform-origin: 0 0; transform: {{stageP}}">
+        <div style="position: absolute; left: 0; top: 0; width: 100%; height: 108px; background: linear-gradient(#2B2340 0 6px, #F6F1FF 6px 12px, #DCD2F2 12px 90px, #F6F1FF 90px 93px, #B9ABDD 93px 105px, #2B2340 105px 108px)"></div>
+        <div style="position: absolute; left: 0; top: 108px; right: 0; bottom: 0; background: repeating-conic-gradient(#DDF1EC 0 25%, #D0EAE3 0 50%) 0 0 / 48px 48px"></div>
+        <sc-for list="{{walls}}" as="q" hint-placeholder-count="3"><div style="position: absolute; left: {{q.left}}; top: 0; width: 216px; height: 108px"><sc-if value="{{q.win}}" hint-placeholder-val="{{ false }}"><svg width="216" height="108" viewBox="0 0 72 36" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0px; overflow: visible" aria-hidden="true"><path fill="#2B2340" d="M10 6h42v1h-42zM10 7h1v20h-1zM51 7h1v20h-1zM59 9h9v1h-9zM59 10h1v1h-1zM67 10h1v1h-1zM57 11h2v1h-2zM68 11h2v1h-2zM57 12h1v7h-1zM63 12h1v3h-1zM69 12h1v7h-1zM57 19h2v1h-2zM68 19h2v1h-2zM59 20h1v1h-1zM67 20h1v1h-1zM59 21h9v1h-9zM10 27h42v1h-42z"></path>
+<path fill="#FFFFFF" d="M11 7h40v2h-40zM11 9h2v16h-2zM30 9h2v16h-2zM49 9h2v16h-2zM58 10h1v1h-1zM60 10h7v1h-7zM68 10h1v1h-1zM36 11h6v1h-6zM59 11h9v1h-9zM58 12h5v4h-5zM64 12h5v3h-5zM66 15h3v1h-3zM58 16h11v3h-11zM59 19h9v1h-9zM58 20h1v1h-1zM60 20h7v1h-7zM68 20h1v1h-1zM11 25h40v2h-40z"></path>
+<path fill="#A3D4FF" d="M13 9h17v5h-17zM32 9h17v2h-17zM32 11h4v1h-4zM42 11h7v1h-7zM32 12h17v2h-17z"></path>
+<path fill="#BFE3FF" d="M13 14h17v1h-17zM32 14h17v2h-17zM13 15h8v3h-8zM27 15h3v5h-3zM32 16h2v4h-2zM40 16h9v3h-9zM13 18h2v7h-2zM40 19h1v6h-1zM47 19h2v6h-2zM27 20h1v5h-1z"></path>
+<path fill="#7CA6DC" d="M21 15h6v2h-6zM34 16h6v2h-6zM21 17h1v1h-1zM23 17h2v1h-2zM26 17h1v1h-1zM21 18h6v2h-6zM34 18h1v1h-1zM36 18h2v1h-2zM39 18h1v1h-1zM34 19h6v2h-6zM21 20h1v1h-1zM23 20h2v1h-2zM26 20h1v1h-1zM21 21h6v2h-6zM34 21h1v1h-1zM36 21h2v1h-2zM39 21h1v1h-1zM34 22h6v3h-6zM21 23h1v1h-1zM23 23h2v1h-2zM26 23h1v1h-1zM21 24h6v1h-6z"></path>
+<path fill="#FFF3B0" d="M22 17h1v1h-1zM25 17h1v1h-1zM35 18h1v1h-1zM38 18h1v1h-1zM16 20h1v1h-1zM19 20h1v1h-1zM22 20h1v1h-1zM25 20h1v1h-1zM35 21h1v1h-1zM38 21h1v1h-1zM42 21h1v1h-1zM45 21h1v1h-1zM29 22h1v1h-1zM32 22h1v1h-1zM16 23h1v1h-1zM19 23h1v1h-1zM22 23h1v1h-1zM25 23h1v1h-1z"></path>
+<path fill="#8FB8E8" d="M15 18h6v2h-6zM41 19h6v2h-6zM15 20h1v1h-1zM17 20h2v1h-2zM20 20h1v1h-1zM28 20h2v2h-2zM32 20h2v2h-2zM15 21h6v2h-6zM41 21h1v1h-1zM43 21h2v1h-2zM46 21h1v1h-1zM28 22h1v1h-1zM33 22h1v1h-1zM41 22h6v3h-6zM15 23h1v1h-1zM17 23h2v1h-2zM20 23h1v1h-1zM28 23h2v2h-2zM32 23h2v2h-2zM15 24h6v1h-6z"></path>
+<path fill="#E5484D" d="M63 15h3v1h-3z"></path></svg></sc-if><sc-if value="{{q.screen}}" hint-placeholder-val="{{ false }}"><svg width="216" height="108" viewBox="0 0 72 36" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0px; overflow: visible" aria-hidden="true"><path fill="#2B2340" d="M5 6h62v1h-62zM5 7h1v20h-1zM66 7h1v20h-1zM5 27h62v1h-62z"></path>
+<path fill="#1E1B3A" d="M6 7h60v4h-60zM6 11h37v1h-37zM50 11h16v1h-16zM6 12h34v1h-34zM53 12h13v1h-13zM6 13h32v1h-32zM43 13h7v1h-7zM55 13h11v1h-11zM6 14h30v1h-30zM40 14h13v1h-13zM56 14h10v1h-10zM6 15h24v1h-24zM40 15h15v1h-15zM58 15h8v1h-8zM6 16h2v2h-2zM9 16h18v1h-18zM30 16h3v1h-3zM36 16h4v1h-4zM43 16h13v1h-13zM60 16h6v1h-6zM11 17h13v1h-13zM27 17h4v1h-4zM34 17h9v1h-9zM46 17h12v1h-12zM61 17h5v1h-5zM6 18h3v1h-3zM13 18h8v1h-8zM24 18h5v1h-5zM33 18h13v1h-13zM49 18h11v1h-11zM63 18h3v1h-3zM6 19h5v1h-5zM15 19h3v1h-3zM21 19h6v1h-6zM31 19h18v1h-18zM52 19h9v1h-9zM64 19h2v3h-2zM6 20h7v1h-7zM18 20h7v1h-7zM29 20h23v1h-23zM55 20h8v1h-8zM6 21h2v1h-2zM27 21h28v1h-28zM6 22h11v1h-11zM25 22h41v1h-41zM6 23h60v4h-60z"></path>
+<path fill="#9BD82E" d="M43 11h3v1h-3zM40 12h6v1h-6zM38 13h5v1h-5zM36 14h4v1h-4zM33 16h3v1h-3zM31 17h3v1h-3zM29 18h4v1h-4zM27 19h4v1h-4zM27 20h2v1h-2z"></path>
+<path fill="#EE6FA6" d="M46 11h4v1h-4zM46 12h7v1h-7zM50 13h5v1h-5zM53 14h3v1h-3zM55 15h3v1h-3zM56 16h4v1h-4zM58 17h3v1h-3zM60 18h3v1h-3zM61 19h3v1h-3zM63 20h1v1h-1z"></path>
+<path fill="#FF7FB8" d="M30 15h10v1h-10zM27 16h3v1h-3zM40 16h3v1h-3zM24 17h3v1h-3zM43 17h3v1h-3zM21 18h3v1h-3zM46 18h3v1h-3zM18 19h3v1h-3zM49 19h3v1h-3zM15 20h3v1h-3zM52 20h3v1h-3zM8 21h7v1h-7zM55 21h9v1h-9z"></path>
+<path fill="#4E90FF" d="M8 16h1v1h-1zM8 17h3v1h-3zM9 18h4v1h-4zM11 19h4v1h-4zM13 20h2v1h-2zM25 20h2v1h-2zM15 21h12v1h-12zM17 22h8v1h-8z"></path></svg></sc-if><sc-if value="{{q.door}}" hint-placeholder-val="{{ false }}"><svg width="216" height="108" viewBox="0 0 72 36" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0px; overflow: visible" aria-hidden="true"><path fill="#2B2340" d="M40 5h24v1h-24zM40 6h1v28h-1zM63 6h1v28h-1zM10 10h8v1h-8zM10 11h1v6h-1zM17 11h1v6h-1zM20 13h8v1h-8zM20 14h1v6h-1zM27 14h1v6h-1zM10 17h8v1h-8zM20 20h8v1h-8zM40 34h24v1h-24z"></path>
+<path fill="#A98BFF" d="M41 6h22v2h-22zM41 8h2v10h-2zM61 8h2v10h-2zM41 18h22v2h-22zM41 20h2v14h-2zM61 20h2v14h-2z"></path>
+<path fill="#8A66F0" d="M43 8h18v2h-18zM43 10h2v6h-2zM59 10h2v6h-2zM43 16h18v2h-18zM43 20h18v1h-18zM43 21h15v3h-15zM60 21h1v3h-1zM43 24h18v10h-18z"></path>
+<path fill="#CFE6FF" d="M45 10h14v6h-14z"></path>
+<path fill="#FFE08A" d="M58 21h2v3h-2z"></path>
+<path fill="#FF8CC0" d="M11 11h6v6h-6z"></path>
+<path fill="#FFC93C" d="M21 14h6v6h-6z"></path></svg></sc-if></div></sc-for>
+        <svg width="216" height="270" viewBox="0 0 72 90" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0px; overflow: visible" aria-hidden="true"><path fill="#EBD6B8" d="M4 42h2v1h-2zM66 42h2v1h-2zM4 43h1v40h-1zM67 43h1v40h-1zM7 53h58v8h-58zM7 61h48v1h-48zM60 61h5v3h-5zM7 62h3v16h-3zM44 62h11v2h-11zM44 64h6v10h-6zM64 64h1v10h-1zM44 74h21v4h-21zM7 78h58v3h-58zM4 83h64v1h-64z"></path>
+<path fill="#2B2340" d="M10 6h42v1h-42zM10 7h1v12h-1zM51 7h1v12h-1zM10 19h42v1h-42zM10 26h14v1h-14zM10 27h1v11h-1zM23 27h1v11h-1zM29 34h5v1h-5zM36 34h5v1h-5zM43 34h5v1h-5zM15 35h4v2h-4zM29 35h1v3h-1zM33 35h2v2h-2zM36 35h1v3h-1zM40 35h2v2h-2zM43 35h1v3h-1zM47 35h2v2h-2zM56 35h1v1h-1zM58 35h1v1h-1zM55 36h1v2h-1zM59 36h1v2h-1zM33 37h1v1h-1zM40 37h1v1h-1zM47 37h1v1h-1zM6 38h5v1h-5zM23 38h43v1h-43zM6 39h1v2h-1zM10 39h14v1h-14zM65 39h1v2h-1zM6 41h60v1h-60zM6 42h1v10h-1zM65 42h1v10h-1zM6 52h60v1h-60zM55 61h5v1h-5zM11 62h32v1h-32zM55 62h1v2h-1zM59 62h1v2h-1zM10 63h1v5h-1zM43 63h1v5h-1zM51 64h5v1h-5zM59 64h4v1h-4zM50 65h1v8h-1zM55 65h5v1h-5zM63 65h1v8h-1zM10 68h34v1h-34zM10 69h1v8h-1zM43 69h1v8h-1zM51 73h12v1h-12zM11 77h32v1h-32z"></path>
+<path fill="#C98F5A" d="M7 42h58v4h-58zM7 46h1v1h-1zM64 46h1v1h-1zM7 47h58v5h-58z"></path>
+<path fill="#F3E3CB" d="M5 43h1v10h-1zM66 43h1v10h-1zM5 53h2v28h-2zM65 53h2v28h-2zM5 81h62v2h-62z"></path>
+<path fill="#A06C3E" d="M8 46h56v1h-56z"></path>
+<path fill="#FFFFFF" d="M11 7h40v2h-40zM11 9h2v9h-2zM30 9h2v9h-2zM49 9h2v9h-2zM11 18h40v1h-40zM30 35h3v3h-3zM15 37h4v2h-4zM56 62h3v3h-3z"></path>
+<path fill="#A98BFF" d="M11 63h32v5h-32z"></path>
+<path fill="#F8DCB0" d="M51 65h4v1h-4zM60 65h3v1h-3zM51 66h12v1h-12z"></path>
+<path fill="#E0A66E" d="M51 67h12v6h-12z"></path>
+<path fill="#7B4DFF" d="M11 69h15v5h-15zM27 69h16v5h-16z"></path>
+<path fill="#5A35D8" d="M26 69h1v5h-1zM11 74h32v3h-32z"></path>
+<path fill="#BFE3FF" d="M13 9h17v9h-17zM32 9h17v9h-17z"></path>
+<path fill="#FFF3DF" d="M7 39h3v1h-3zM24 39h41v1h-41zM7 40h58v1h-58z"></path>
+<path fill="#E5484D" d="M11 29h10v1h-10zM22 29h1v1h-1zM11 30h12v1h-12zM11 31h1v4h-1zM22 31h1v4h-1zM11 35h4v4h-4zM19 35h4v4h-4z"></path>
+<path fill="#FF7B7F" d="M11 27h12v2h-12z"></path>
+<path fill="#FFE08A" d="M21 29h1v1h-1z"></path>
+<path fill="#3A3155" d="M12 31h10v4h-10z"></path>
+<path fill="#FFC93C" d="M37 35h3v3h-3z"></path>
+<path fill="#2DC4CA" d="M44 35h3v3h-3z"></path>
+<path fill="#2F7D46" d="M56 30h1v1h-1zM58 30h1v1h-1zM55 31h1v1h-1zM59 31h1v1h-1zM54 32h1v2h-1zM60 32h1v2h-1zM55 34h1v1h-1zM59 34h1v1h-1z"></path>
+<path fill="#58B368" d="M57 30h1v1h-1zM56 31h1v1h-1zM58 31h1v1h-1zM55 32h1v1h-1zM57 32h3v1h-3zM55 33h3v1h-3zM59 33h1v1h-1zM56 34h3v1h-3z"></path>
+<path fill="#8FE0AE" d="M57 31h1v1h-1zM56 32h1v1h-1zM58 33h1v1h-1z"></path>
+<path fill="#E8A57A" d="M57 35h1v1h-1zM56 36h3v1h-3zM56 37h1v1h-1zM58 37h1v1h-1z"></path>
+<path fill="#C37E56" d="M57 37h1v1h-1z"></path></svg>
+        <div aria-hidden="true" style="position: absolute; left: 0; top: 0; right: 0; bottom: 0; border: 3px solid #2B2340; border-bottom-width: 6px; pointer-events: none"></div>
+        <sc-for list="{{desks}}" as="d" hint-placeholder-count="5"><div style="position: absolute; left: {{d.pleft}}; top: {{d.ptop}}; width: 216px; height: 150px"><svg width="216" height="150" viewBox="0 0 72 50" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0px; overflow: visible" aria-hidden="true"><path fill="{{d.rug}}" d="M6 7h60v1h1v1h1v34h-1v1h-1v1h-60v-1h-1v-1h-1v-34h1v-1h1z"></path><path fill="#FFFFFF" opacity="0.35" d="M7 9h58v1h-58zM7 42h58v1h-58z"></path><path fill="{{d.ring}}" fill-rule="evenodd" d="M4 6h64v1h1v38h-1v1h-64v-1h-1v-38h1zM5 8v36h62v-36z"></path><path fill="#2B2340" d="M42 9h22v1h-22zM42 10h1v13h-1zM63 10h1v13h-1zM18 12h12v1h-12zM18 13h1v1h-1zM29 13h1v1h-1zM16 14h2v1h-2zM30 14h2v1h-2zM16 15h1v10h-1zM31 15h1v10h-1zM42 23h22v1h-22zM50 24h6v1h-6zM8 25h56v1h-56zM8 26h1v5h-1zM47 26h12v1h-12zM63 26h1v5h-1zM8 31h56v1h-56zM8 32h1v7h-1zM63 32h1v7h-1zM50 35h3v1h-3zM8 39h56v1h-56z"></path>
+<path fill="{{d.trim}}" d="M17 13h1v1h-1zM19 13h10v1h-10zM30 13h1v1h-1zM18 14h12v1h-12zM17 15h1v1h-1zM30 15h1v1h-1zM17 16h14v9h-14z"></path>
+<path fill="#FFFFFF" d="M18 15h12v1h-12z"></path>
+<path fill="#F8DCB0" d="M9 26h38v1h-38zM59 26h4v1h-4z"></path>
+<path fill="#EBC08A" d="M9 27h54v4h-54z"></path>
+<path fill="#C79862" d="M9 32h54v2h-54zM9 34h35v1h-35zM58 34h5v1h-5zM9 35h41v1h-41zM53 35h10v1h-10zM9 36h54v1h-54zM9 37h35v1h-35zM59 37h4v1h-4z"></path>
+<path fill="#A5794A" d="M44 34h14v1h-14zM44 37h15v1h-15zM9 38h54v1h-54z"></path>
+<path fill="#6A5F96" d="M43 10h20v1h-20z"></path>
+<path fill="#3A3155" d="M43 11h20v12h-20z"></path><g display="{{d.v0}}"><path fill="#2F7D46" d="M11 19h1v1h-1zM13 19h1v1h-1zM10 20h1v1h-1zM14 20h1v1h-1zM9 21h1v2h-1zM15 21h1v2h-1zM10 23h1v1h-1zM14 23h1v1h-1z"></path>
+<path fill="#58B368" d="M12 19h1v1h-1zM11 20h1v1h-1zM13 20h1v1h-1zM10 21h1v1h-1zM12 21h3v1h-3zM10 22h3v1h-3zM14 22h1v1h-1zM11 23h3v1h-3z"></path>
+<path fill="#8FE0AE" d="M12 20h1v1h-1zM11 21h1v1h-1zM13 22h1v1h-1z"></path>
+<path fill="#2B2340" d="M11 24h1v1h-1zM13 24h1v1h-1zM10 25h1v2h-1zM14 25h1v2h-1zM11 27h3v1h-3z"></path>
+<path fill="#E8A57A" d="M12 24h1v1h-1zM11 25h3v1h-3zM11 26h1v1h-1zM13 26h1v1h-1z"></path>
+<path fill="#C37E56" d="M12 26h1v1h-1z"></path></g><g display="{{d.v1}}"><path fill="#2B2340" d="M11 23h7v1h-7zM11 24h1v1h-1zM17 24h1v1h-1zM11 25h7v1h-7zM10 26h1v2h-1zM18 26h1v2h-1zM10 28h9v1h-9z"></path>
+<path fill="#4E90FF" d="M11 26h7v2h-7z"></path>
+<path fill="#FF8CC0" d="M12 24h5v1h-5z"></path></g><g display="{{d.v2}}"><path fill="#2B2340" d="M11 22h6v1h-6zM11 23h1v4h-1zM16 23h1v1h-1zM16 24h3v1h-3zM16 25h1v2h-1zM18 25h1v2h-1zM11 27h6v1h-6z"></path>
+<path fill="#4A2A18" d="M12 23h4v1h-4z"></path>
+<path fill="#FFC93C" d="M12 24h4v3h-4z"></path></g><path fill="{{d.scr}}" d="M44 11h18v11h-18z"></path><path fill="#FFFFFF" opacity="0.55" d="M46 13h8v1h-8zM48 15h10v1h-10zM48 17h6v1h-6zM46 19h9v1h-9z"></path></svg></div></sc-for>
+        <sc-if value="{{ghost}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{openAdd}}" aria-label="Add project" style="position: absolute; left: {{ghost.pleft}}; top: {{ghost.ptop}}; width: 216px; height: 150px; padding: 0; border: none; background: none; cursor: pointer"><svg width="216" height="150" viewBox="0 0 72 50" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0px; overflow: visible" aria-hidden="true"><path fill="#FFFFFF" opacity="0.5" d="M6 10h60v33h-60z"></path><path fill="#7FA9A0" d="M6 8h5v2h-5zM6 43h5v2h-5zM15 8h5v2h-5zM15 43h5v2h-5zM24 8h5v2h-5zM24 43h5v2h-5zM33 8h5v2h-5zM33 43h5v2h-5zM42 8h5v2h-5zM42 43h5v2h-5zM51 8h5v2h-5zM51 43h5v2h-5zM60 8h5v2h-5zM60 43h5v2h-5zM4 10h2v5h-2zM66 10h2v5h-2zM4 19h2v5h-2zM66 19h2v5h-2zM4 28h2v5h-2zM66 28h2v5h-2zM4 37h2v5h-2zM66 37h2v5h-2z"></path><path fill="#2B2340" d="M34 15h4v6h6v4h-6v6h-4v-6h-6v-4h6z"></path></svg><span style="position: absolute; left: 0; right: 0; top: 98px; font-family: 'Jersey 10', monospace; font-size: 23px; line-height: 20px; color: #2B2340">Add project</span></button></sc-if>
+        <sc-for list="{{desks}}" as="d" hint-placeholder-count="15">
+          <div style="position: absolute; left: {{d.pleft}}; top: {{d.ptop}}; width: 216px; height: 150px; z-index: {{d.pz}}">
+            <sc-if value="{{d.working}}" hint-placeholder-val="{{ false }}">
+              <span aria-hidden="true" style="position: absolute; left: {{d.sym1}}; top: 8px; white-space: nowrap; font-family: 'Jersey 10', monospace; font-weight: 400; font-size: 24px; line-height: 1; color: #1B42D8; opacity: 0; animation: pxUp 2.4s steps(8) 0s infinite">{ }</span>
+              <span aria-hidden="true" style="position: absolute; left: {{d.sym2}}; top: 8px; white-space: nowrap; font-family: 'Jersey 10', monospace; font-weight: 400; font-size: 24px; line-height: 1; color: #1B42D8; opacity: 0; animation: pxUp 2.4s steps(8) 0.8s infinite">&gt;_</span>
+              <span aria-hidden="true" style="position: absolute; left: {{d.sym3}}; top: 8px; white-space: nowrap; font-family: 'Jersey 10', monospace; font-weight: 400; font-size: 24px; line-height: 1; color: #1B42D8; opacity: 0; animation: pxUp 2.4s steps(8) 1.6s infinite">+1</span>
+            </sc-if>
+            <button type="button" onClick="{{d.pick}}" aria-label="{{d.aria}}" style="position: absolute; left: 0; top: 0; width: 216px; height: 150px; padding: 0; border: none; background: none; cursor: pointer; color: inherit">
+              <span style="position: absolute; left: 50%; top: 119px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; white-space: nowrap; padding: 2px 7px 3px; border: 3px solid #2B2340; background: {{d.ptagBg}}; color: {{d.tagFg}}; font-family: 'Jersey 10', monospace; font-weight: 400; font-size: 21px; line-height: 20px"><span style="display: flex; gap: 3px"><sc-for list="{{d.dots}}" as="t" hint-placeholder-count="1"><span style="width: 9px; height: 9px; background: {{t.c}}"></span></sc-for></span><span style="max-width: 168px; overflow: hidden; text-overflow: ellipsis">{{d.n}}</span></span>
+            </button>
+            <sc-if value="{{d.empty}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{d.quick}}" aria-label="{{d.quickAria}}" title="{{d.quickAria}}" style="position: absolute; left: 51px; top: 24px; width: 42px; height: 42px; padding: 0; border: 3px solid #2B2340; background: #FFFFFF; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="22" height="22" viewBox="0 0 22 22" stroke="#2B2340" stroke-width="3.4" stroke-linecap="round" aria-hidden="true"><path d="M11 3v16M3 11h16"></path></svg></button></sc-if>
+            <sc-for list="{{d.agents}}" as="a" hint-placeholder-count="1">
+              <button type="button" onClick="{{a.pick}}" aria-label="{{a.aria}}" style="position: absolute; left: {{a.px}}; top: -9px; width: 84px; height: 102px; padding: 0; border: none; background: none; cursor: pointer; color: inherit">
+                <span style="position: absolute; left: 0; top: 0; animation: pxIn 0.4s steps(5)">
+                  <dc-import name="PixelAgent" avatar="{{a.avatar}}" mood="{{a.st}}" account="{{a.acct}}" trim="{{a.trim}}" size="{{ 84 }}" hint-size="84px,102px"></dc-import>
+                </span>
+                <sc-if value="{{a.num}}" hint-placeholder-val="{{ false }}">
+                  <span style="position: absolute; left: 30px; top: 99px; width: 24px; height: 24px; box-sizing: border-box; border: 3px solid #2B2340; background: {{a.numBg}}; font-family: 'Jersey 10', monospace; font-weight: 400; font-size: 23px; line-height: 18px; text-align: center; color: #2B2340">{{a.num}}</span>
+                </sc-if>
+                <sc-if value="{{a.pbubble}}" hint-placeholder-val="{{ false }}">
+                  <span style="position: absolute; left: {{a.pbubX}}; top: 9px; white-space: nowrap; padding: 2px 9px 4px; border: 3px solid #2B2340; background: {{a.bubBg}}; font-family: 'Jersey 10', monospace; font-weight: 400; font-size: 24px; line-height: 20px; color: #2B2340; animation: pxHop 0.8s steps(1) infinite">{{a.pbubText}}</span>
+                </sc-if>
+              </button>
+            </sc-for>
+          </div>
+        </sc-for>
+        </div>
+        </div>
+      </div>
+      </sc-if>
+      <sc-if value="{{noProject}}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; left: 0; right: 0; bottom: 8%; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0 24px; text-align: center; pointer-events: none">
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 32px 28px; border-radius: 28px; background: #FFFFFF; box-shadow: 0 10px 30px rgba(43,35,64,0.16); pointer-events: auto">
+            <div style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 26px; line-height: 1.2">Your office is empty</h2><p style="margin: 0; font-size: 16px; line-height: 1.4; color: #5E536C">Add a project to give it a desk.</p></div>
+            <button type="button" onClick="{{openAdd}}" style="min-height: 52px; padding: 0 28px; border: none; border-radius: 16px; background: #2B2340; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 18px; color: #FFFFFF; cursor: pointer">Add project</button>
+          </div>
+        </div>
+      </sc-if>
+    </div>
+
+    <sc-if value="{{hasProject}}" hint-placeholder-val="{{ true }}">
+    <section aria-label="Waiting for you" style="display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 8px 20px 16px 24px; overflow-x: auto">
+      <sc-for list="{{waiting}}" as="w" hint-placeholder-count="2">
+        <button type="button" onClick="{{w.pick}}" style="flex: 1 1 0; min-width: 210px; max-width: 420px; display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 10px; border: none; border-radius: 18px; background: {{w.bg}}; text-align: left; color: #2B2340; cursor: pointer; font-family: inherit">
+          <sc-if value="{{is3d}}" hint-placeholder-val="{{ true }}"><dc-import name="Agent" mood="{{w.st}}" avatar="{{w.avatar}}" account="{{w.acct}}" trim="{{w.trim}}" size="{{ 40 }}" hint-size="40px,43px"></dc-import></sc-if><sc-if value="{{isPixel}}" hint-placeholder-val="{{ false }}"><dc-import name="PixelAgent" mood="{{w.st}}" avatar="{{w.avatar}}" account="{{w.acct}}" trim="{{w.trim}}" size="{{ 42 }}" hint-size="42px,51px"></dc-import></sc-if>
+          <span style="min-width: 0; display: flex; flex-direction: column"><span style="font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 16px">{{w.title}}</span><span style="font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{w.line}}</span></span>
+        </button>
+      </sc-for>
+      <sc-if value="{{nobodyWaiting}}" hint-placeholder-val="{{ false }}">
+        <span style="font-size: 15px; color: #5E536C">Nobody is waiting for you.</span>
+      </sc-if>
+    </section>
+    </sc-if>
+  </main>
+
+  <button type="button" aria-label="Resize the terminal" onPointerDown="{{dragStart}}" onPointerMove="{{dragMove}}" onPointerUp="{{dragEnd}}" style="flex: none; width: {{barW}}; height: {{barH}}; padding: 0; border: none; background: #1B1830; cursor: {{barCur}}; display: flex; align-items: center; justify-content: center; touch-action: none"><span style="width: {{gripW}}; height: {{gripH}}; border-radius: 4px; background: #6F6690"></span></button>
+
+  <section aria-label="Terminal" style="flex: 0 0 {{termSize}}; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #1B1830; color: #EDE9F7">
+    <sc-if value="{{noProject}}" hint-placeholder-val="{{ false }}"><p style="margin: auto; padding: 24px; max-width: 300px; text-align: center; font-size: 17px; line-height: 1.5; color: #B9B1D1">Terminals open here once you add a project.</p></sc-if>
+    <sc-if value="{{hasProject}}" hint-placeholder-val="{{ true }}">
+    <header style="display: flex; align-items: center; gap: 12px; padding: 14px 16px 14px 20px; border-bottom: 1px solid #37315A">
+      <sc-if value="{{cur.on}}" hint-placeholder-val="{{ true }}">
+        <button type="button" onClick="{{openDress}}" aria-label="Change avatar" title="Change avatar" style="flex: none; position: relative; width: 52px; height: 54px; padding: 0; border: none; border-radius: 14px; background: none; display: flex; align-items: center; justify-content: center; cursor: pointer"><sc-if value="{{is3d}}" hint-placeholder-val="{{ true }}"><dc-import name="Agent" mood="{{cur.st}}" avatar="{{cur.avatar}}" account="{{cur.acct}}" trim="{{cur.trim}}" size="{{ 48 }}" hint-size="48px,52px"></dc-import></sc-if><sc-if value="{{isPixel}}" hint-placeholder-val="{{ false }}"><dc-import name="PixelAgent" mood="{{cur.st}}" avatar="{{cur.avatar}}" account="{{cur.acct}}" trim="{{cur.trim}}" size="{{ 42 }}" hint-size="42px,51px"></dc-import></sc-if><span style="position: absolute; right: -5px; bottom: -3px; width: 22px; height: 22px; border-radius: 50%; background: #EDE9F7; display: flex; align-items: center; justify-content: center"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#1B1830" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10l.6-2.6L8 2l2 2-5.4 5.4z"></path></svg></span></button>
+      </sc-if>
+      <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+        <h2 style="margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 21px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{cur.n}}</h2>
+        <span style="display: flex; align-items: center; gap: 8px; font-size: 14px; color: #B9B1D1"><span style="width: 9px; height: 9px; border-radius: 50%; background: {{cur.dot}}"></span>{{cur.word}}</span>
+      </div>
+      <sc-if value="{{cur.on}}" hint-placeholder-val="{{ true }}">
+        <span title="{{cur.acctTip}}" style="padding: 6px 12px; border-radius: 999px; background: {{cur.acctBg}}; font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 13px; color: {{cur.acctFg}}">{{cur.acct}}</span>
+        <button type="button" onClick="{{endSession}}" style="min-height: 44px; padding: 0 14px; border: 1px solid #5A5180; border-radius: 12px; background: none; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 14px; color: #EDE9F7; cursor: pointer">End session</button>
+      </sc-if>
+    </header>
+    </sc-if>
+
+    <sc-if value="{{showTabs}}" hint-placeholder-val="{{ true }}">
+      <div style="flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid #37315A">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="1">
+          <button type="button" onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="min-height: 44px; display: flex; align-items: center; gap: 9px; padding: 0 14px 0 9px; border: none; border-radius: 12px; background: {{t.bg}}; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 15px; color: #EDE9F7; cursor: pointer"><span style="width: 24px; height: 24px; border-radius: 50%; background: {{t.numBg}}; font-size: 14px; font-weight: 600; line-height: 24px; text-align: center; color: #1B1830">{{t.num}}</span>{{t.word}}<span style="width: 9px; height: 9px; border-radius: 50%; background: {{t.dot}}"></span></button>
+        </sc-for>
+        <sc-if value="{{canAdd}}" hint-placeholder-val="{{ true }}">
+          <button type="button" onClick="{{addAgent}}" aria-pressed="{{adding}}" style="min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 12px; border: 2px dashed #6F6690; border-radius: 12px; background: {{addBg}}; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 15px; color: #EDE9F7; cursor: pointer"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"></path></svg>Add agent</button>
+        </sc-if>
+        <sc-if value="{{isPair}}" hint-placeholder-val="{{ false }}">
+          <button type="button" onClick="{{flipSplit}}" aria-pressed="{{split2}}" style="margin-left: auto; min-height: 44px; padding: 0 14px; border: 1px solid #5A5180; border-radius: 12px; background: {{splitBg}}; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 15px; color: {{splitFg}}; cursor: pointer">See both</button>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{showPanes}}" hint-placeholder-val="{{ true }}">
+      <div style="flex: 1 1 0; min-height: 0; display: flex; flex-direction: {{panesDir}}">
+        <sc-for list="{{panes}}" as="p" hint-placeholder-count="1">
+          <div style="flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-bottom: {{p.edge}}">
+            <sc-if value="{{p.bar}}" hint-placeholder-val="{{ false }}">
+              <div style="flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 20px; background: #25213F; font-size: 14px; color: #EDE9F7"><span style="width: 22px; height: 22px; border-radius: 50%; background: {{p.dot}}; font-family: 'Fredoka', sans-serif; font-weight: 600; line-height: 22px; text-align: center; color: #1B1830">{{p.num}}</span><strong style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: {{p.acctBg}}">{{p.acct}}</strong><span>{{p.word}}</span><span style="margin-left: auto; color: #B9B1D1">{{p.place}}</span></div>
+            </sc-if>
+      <div ref="{{p.ref}}" style="flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; font-family: 'JetBrains Mono', monospace; font-size: 13.5px; line-height: 1.55">
+        <sc-for list="{{p.lines}}" as="l" hint-placeholder-count="8">
+          <div style="flex: none; white-space: pre-wrap; overflow-wrap: anywhere; color: {{l.c}}; background: {{l.bg}}; padding: {{l.pad}}; border-radius: 8px; font-weight: {{l.w}}">{{l.t}}</div>
+        </sc-for>
+        <sc-if value="{{p.working}}" hint-placeholder-val="{{ false }}">
+          <div style="flex: none; color: #8FB8FF">Working<span style="animation: blink 1s infinite">_</span></div>
+        </sc-if>
+        <sc-if value="{{p.needs}}" hint-placeholder-val="{{ false }}">
+          <div style="flex: none; display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 2px solid #FFA04D; border-radius: 12px">
+            <span style="color: #FFC48A; font-weight: 700">Run this command?</span>
+            <span>{{p.ask}}</span>
+            <button type="button" onClick="{{p.allow}}" style="min-height: 44px; padding: 0 14px; border: none; border-radius: 8px; background: #FFA04D; text-align: left; font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 13.5px; color: #1B1830; cursor: pointer">1. Yes, run it</button>
+            <button type="button" onClick="{{p.allow}}" style="min-height: 44px; padding: 0 14px; border: none; border-radius: 8px; background: #37315A; text-align: left; font-family: 'JetBrains Mono', monospace; font-size: 13.5px; color: #EDE9F7; cursor: pointer">2. Yes, and don’t ask again here</button>
+            <button type="button" onClick="{{p.deny}}" style="min-height: 44px; padding: 0 14px; border: none; border-radius: 8px; background: #37315A; text-align: left; font-family: 'JetBrains Mono', monospace; font-size: 13.5px; color: #EDE9F7; cursor: pointer">3. No, do something else</button>
+          </div>
+        </sc-if>
+      </div>
+      <form onSubmit="{{p.send}}" style="margin: 0; display: flex; align-items: center; gap: 10px; padding: 12px 20px 16px; border-top: 1px solid #37315A">
+        <label for="{{p.field}}" style="font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 16px; color: #B7E86A">&gt;<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Prompt</span></label>
+        <input id="{{p.field}}" type="text" autocomplete="off" value="{{p.draft}}" onChange="{{p.type}}" placeholder="{{p.hint}}" style="flex: 1 1 0; min-width: 0; height: 44px; padding: 0 4px; border: none; background: none; font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #EDE9F7">
+      </form>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{cur.off}}" hint-placeholder-val="{{ false }}">
+      <div style="flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 24px">
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <h3 style="margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 26px; line-height: 1.2">{{cur.askTitle}}</h3>
+          <p style="margin: 0; font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #B9B1D1">{{cur.path}}</p>
+        </div>
+        <sc-if value="{{adding}}" hint-placeholder-val="{{ false }}">
+          <fieldset style="margin: 0; padding: 0; border: none; display: flex; flex-direction: column; gap: 10px">
+            <legend style="padding: 0 0 10px; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 18px">Where should it work?</legend>
+            <label style="display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 2px solid {{copyEdge}}; border-radius: 16px; cursor: pointer"><input type="radio" name="place" checked="{{copyOn}}" onChange="{{copyPick}}" style="flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: #A98BFF"><span style="display: flex; flex-direction: column; gap: 2px"><strong style="font-size: 16px">In its own copy</strong><span style="font-size: 15px; line-height: 1.4; color: #B9B1D1">A git worktree with its own branch. The agents can’t overwrite each other, and you merge when ready.</span></span></label>
+            <label style="display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 2px solid {{sameEdge}}; border-radius: 16px; cursor: pointer"><input type="radio" name="place" checked="{{sameOn}}" onChange="{{samePick}}" style="flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: #A98BFF"><span style="display: flex; flex-direction: column; gap: 2px"><strong style="font-size: 16px">In the same folder</strong><span style="font-size: 15px; line-height: 1.4; color: #B9B1D1">Both edit the same files. Good for a second agent that only reads or reviews.</span></span></label>
+          </fieldset>
+        </sc-if>
+        <sc-if value="{{adding}}" hint-placeholder-val="{{ false }}"><h4 style="margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 18px">Pick an account to start</h4></sc-if>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
+          <button type="button" onClick="{{startClaude}}" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 22px 12px 18px; border: 2px solid #2DC4CA; border-radius: 22px; background: #25213F; color: #EDE9F7; cursor: pointer; font-family: inherit">
+            <sc-if value="{{is3d}}" hint-placeholder-val="{{ true }}"><dc-import name="Agent" mood="idle" avatar="{{defAvatar}}" account="claude" trim="{{cur.trim}}" size="{{ 110 }}" hint-size="110px,119px"></dc-import></sc-if><sc-if value="{{isPixel}}" hint-placeholder-val="{{ false }}"><dc-import name="PixelAgent" mood="idle" avatar="{{defAvatar}}" account="claude" trim="{{cur.trim}}" size="{{ 112 }}" hint-size="112px,136px"></dc-import></sc-if>
+            <strong style="font-family: 'JetBrains Mono', monospace; font-size: 18px">claude</strong><span style="font-size: 15px; color: #B9B1D1">{{claudeNote}}</span>
+          </button>
+          <button type="button" onClick="{{startCwork}}" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 22px 12px 18px; border: 2px solid #A98BFF; border-radius: 22px; background: #25213F; color: #EDE9F7; cursor: pointer; font-family: inherit">
+            <sc-if value="{{is3d}}" hint-placeholder-val="{{ true }}"><dc-import name="Agent" mood="idle" avatar="{{defAvatar}}" account="cwork" trim="{{cur.trim}}" size="{{ 110 }}" hint-size="110px,119px"></dc-import></sc-if><sc-if value="{{isPixel}}" hint-placeholder-val="{{ false }}"><dc-import name="PixelAgent" mood="idle" avatar="{{defAvatar}}" account="cwork" trim="{{cur.trim}}" size="{{ 112 }}" hint-size="112px,136px"></dc-import></sc-if>
+            <strong style="font-family: 'JetBrains Mono', monospace; font-size: 18px">cwork</strong><span style="font-size: 15px; color: #B9B1D1">{{cworkNote}}</span>
+          </button>
+        </div>
+        <sc-if value="{{firstAgent}}" hint-placeholder-val="{{ true }}">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 14px; border-top: 1px solid #37315A"><span style="font-size: 15px; line-height: 1.4; color: #B9B1D1">Done with this project? Your files stay where they are.</span><button type="button" onClick="{{removeDesk}}" style="flex: none; min-height: 44px; padding: 0 16px; border: 1px solid #5A5180; border-radius: 12px; background: none; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 15px; color: #EDE9F7; cursor: pointer">Remove desk</button></div>
+        </sc-if>
+      </div>
+    </sc-if>
+  </section>
+  <sc-if value="{{adding1}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 50; box-sizing: border-box; padding: 24px; display: flex; background: rgba(27,24,48,0.55); overflow-y: auto">
+      <section role="dialog" aria-modal="true" aria-labelledby="add-title" style="margin: auto; width: 100%; max-width: 560px; box-sizing: border-box; padding: 28px; border-radius: 30px; background: #F4F1F8; display: flex; flex-direction: column; gap: 16px">
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <h2 id="add-title" style="margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 28px; line-height: 1.1">Add projects</h2>
+          <p style="margin: 0; font-size: 16px; line-height: 1.4; color: #5E536C">Each folder you pick gets an empty desk.</p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px">
+          <sc-for list="{{places}}" as="x" hint-placeholder-count="2"><button type="button" onClick="{{x.pick}}" aria-pressed="{{x.on}}" style="min-height: 44px; padding: 0 16px; border: 2px solid {{x.edge}}; border-radius: 14px; background: {{x.bg}}; font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 14px; color: #2B2340; cursor: pointer">{{x.t}}</button></sc-for>
+          <button type="button" style="min-height: 44px; padding: 0 16px; border: 2px dashed #A79CBC; border-radius: 14px; background: none; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 15px; color: #2B2340; cursor: pointer">Browse…</button>
+        </div>
+        <div style="height: 344px; overflow-y: auto; border-radius: 18px; background: #FFFFFF; padding: 4px 16px; display: flex; flex-direction: column">
+          <sc-for list="{{folders}}" as="x" hint-placeholder-count="7">
+            <label style="flex: none; display: flex; align-items: center; gap: 12px; min-height: 48px; border-bottom: 1px solid #EEE9F5; font-family: 'JetBrains Mono', monospace; font-size: 15px; color: {{x.fg}}; cursor: pointer"><input type="checkbox" checked="{{x.on}}" disabled="{{x.have}}" onChange="{{x.flip}}" style="flex: none; width: 20px; height: 20px; margin: 0; accent-color: #5A35D8"><span style="flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis">{{x.n}}</span><sc-if value="{{x.have}}" hint-placeholder-val="{{ false }}"><span style="font-family: 'Nunito', sans-serif; font-size: 14px">Has a desk</span></sc-if></label>
+          </sc-for>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px">
+          <button type="button" onClick="{{closeAdd}}" style="min-height: 48px; padding: 0 20px; border: none; border-radius: 16px; background: none; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 17px; color: #2B2340; cursor: pointer">Cancel</button>
+          <button type="button" onClick="{{addDesks}}" disabled="{{noPick}}" style="min-height: 48px; padding: 0 26px; border: none; border-radius: 16px; background: {{addBtnBg}}; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 17px; color: {{addBtnFg}}; cursor: pointer">{{addLabel}}</button>
+        </div>
+      </section>
+    </div>
+  </sc-if>
+  <sc-if value="{{settings}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 50; box-sizing: border-box; padding: 24px; display: flex; background: rgba(27,24,48,0.55); overflow-y: auto">
+      <section role="dialog" aria-modal="true" aria-labelledby="settings-title" style="margin: auto; width: 100%; max-width: 640px; box-sizing: border-box; padding: 28px; border-radius: 30px; background: #F4F1F8; display: flex; flex-direction: column; gap: 20px">
+        <h2 id="settings-title" style="margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 28px; line-height: 1.1">Settings</h2>
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <h3 style="margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 19px">Office style</h3>
+          <p style="margin: 0; font-size: 16px; line-height: 1.4; color: #5E536C">Changes how the office looks. Your sessions keep running.</p>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px">
+          <button type="button" onClick="{{use3d}}" aria-pressed="{{use3dOn}}" style="display: flex; flex-direction: column; gap: 12px; padding: 12px 12px 16px; border: 3px solid {{use3dEdge}}; border-radius: 22px; background: #FFFFFF; text-align: left; color: #2B2340; cursor: pointer; font-family: inherit">
+            <span style="align-self: stretch; height: 172px; border-radius: 12px; background: #BFE9E0; display: flex; align-items: center; justify-content: center; gap: 4px; overflow: hidden"><dc-import name="Agent" avatar="{{defAvatar}}" mood="idle" account="claude" trim="#2DC4CA" size="{{ 104 }}" hint-size="104px,113px"></dc-import><dc-import name="Agent" avatar="{{defAvatar}}" mood="working" account="cwork" trim="#FFC93C" size="{{ 104 }}" hint-size="104px,113px"></dc-import></span>
+            <span style="display: flex; align-items: center; gap: 10px; padding: 0 4px"><span style="flex: none; width: 20px; height: 20px; box-sizing: border-box; border: {{use3dDot}}; border-radius: 50%"></span><span style="display: flex; flex-direction: column"><strong style="font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 19px">3D office</strong><span style="font-size: 15px; color: #5E536C">Rounded characters, angled view</span></span></span>
+          </button>
+          <button type="button" onClick="{{usePixel}}" aria-pressed="{{usePixelOn}}" style="display: flex; flex-direction: column; gap: 12px; padding: 12px 12px 16px; border: 3px solid {{usePixelEdge}}; border-radius: 22px; background: #FFFFFF; text-align: left; color: #2B2340; cursor: pointer; font-family: inherit">
+            <span style="align-self: stretch; height: 172px; border-radius: 12px; background: repeating-conic-gradient(#DDF1EC 0 25%, #C9E6DF 0 50%) 0 0 / 48px 48px; display: flex; align-items: center; justify-content: center; gap: 4px; overflow: hidden"><dc-import name="PixelAgent" avatar="{{defAvatar}}" mood="idle" account="claude" trim="#2DC4CA" size="{{ 112 }}" hint-size="112px,136px"></dc-import><dc-import name="PixelAgent" avatar="{{defAvatar}}" mood="working" account="cwork" trim="#FFC93C" size="{{ 112 }}" hint-size="112px,136px"></dc-import></span>
+            <span style="display: flex; align-items: center; gap: 10px; padding: 0 4px"><span style="flex: none; width: 20px; height: 20px; box-sizing: border-box; border: {{usePixelDot}}; border-radius: 50%"></span><span style="display: flex; flex-direction: column"><strong style="font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 19px">Pixel art office</strong><span style="font-size: 15px; color: #5E536C">Retro sprites, seen from above</span></span></span>
+          </button>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding-top: 18px; border-top: 1px solid #DCD4EA">
+          <div style="flex: 1 1 220px; display: flex; flex-direction: column; gap: 4px"><h3 style="margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 19px">Avatar</h3><p style="margin: 0; font-size: 16px; line-height: 1.4; color: #5E536C">For every agent without its own.</p></div>
+          <div style="display: flex; gap: 8px"><sc-for list="{{defCards}}" as="x" hint-placeholder-count="3"><button type="button" onClick="{{x.pick}}" aria-pressed="{{x.on}}" aria-label="{{x.t}}" title="{{x.t}}" style="width: 82px; height: 82px; padding: 0; border: 3px solid {{x.edge}}; border-radius: 18px; background: #FFFFFF; display: flex; align-items: center; justify-content: center; cursor: pointer"><sc-if value="{{is3d}}" hint-placeholder-val="{{ true }}"><dc-import name="Agent" avatar="{{x.id}}" mood="idle" account="cwork" trim="#FFC93C" size="{{ 56 }}" hint-size="56px,61px"></dc-import></sc-if><sc-if value="{{isPixel}}" hint-placeholder-val="{{ false }}"><dc-import name="PixelAgent" avatar="{{x.id}}" mood="idle" account="cwork" trim="#FFC93C" size="{{ 56 }}" hint-size="56px,68px"></dc-import></sc-if></button></sc-for></div>
+        </div>
+        <sc-if value="{{is3d}}" hint-placeholder-val="{{ true }}">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding-top: 18px; border-top: 1px solid #DCD4EA">
+            <div style="flex: 1 1 240px; display: flex; flex-direction: column; gap: 4px"><h3 style="margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 19px">Desks per floor</h3><p style="margin: 0; font-size: 16px; line-height: 1.4; color: #5E536C">When a floor is full, the next project gets a desk upstairs.</p></div>
+            <div style="display: flex; gap: 3px; padding: 3px; border-radius: 15px; background: #E4DCF0"><sc-for list="{{capOpts}}" as="x" hint-placeholder-count="3"><button type="button" onClick="{{x.pick}}" aria-pressed="{{x.on}}" style="min-width: 46px; min-height: 44px; padding: 0 12px; border: none; border-radius: 12px; background: {{x.bg}}; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 16px; color: {{x.fg}}; cursor: pointer">{{x.t}}</button></sc-for></div>
+          </div>
+        </sc-if>
+        <sc-if value="{{isPixel}}" hint-placeholder-val="{{ true }}">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding-top: 18px; border-top: 1px solid #DCD4EA">
+            <div style="flex: 1 1 240px; display: flex; flex-direction: column; gap: 4px"><h3 style="margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 19px">Columns</h3><p style="margin: 0; font-size: 16px; line-height: 1.4; color: #5E536C">The room grows downward and scrolls, so it never gets too wide.</p></div>
+            <div style="display: flex; gap: 3px; padding: 3px; border-radius: 15px; background: #E4DCF0"><sc-for list="{{colOpts}}" as="x" hint-placeholder-count="3"><button type="button" onClick="{{x.pick}}" aria-pressed="{{x.on}}" style="min-width: 46px; min-height: 44px; padding: 0 12px; border: none; border-radius: 12px; background: {{x.bg}}; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 16px; color: {{x.fg}}; cursor: pointer">{{x.t}}</button></sc-for></div>
+          </div>
+        </sc-if>
+        <button type="button" onClick="{{closeSettings}}" style="align-self: flex-end; min-height: 48px; padding: 0 28px; border: none; border-radius: 16px; background: #2B2340; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 17px; color: #FFFFFF; cursor: pointer">Done</button>
+      </section>
+    </div>
+  </sc-if>
+  <sc-if value="{{dress}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 50; box-sizing: border-box; padding: 24px; display: flex; background: rgba(27,24,48,0.55); overflow-y: auto">
+      <section role="dialog" aria-modal="true" aria-labelledby="dress-title" style="margin: auto; width: 100%; max-width: 660px; box-sizing: border-box; padding: 28px; border-radius: 30px; background: #F4F1F8; display: flex; flex-direction: column; gap: 20px">
+        <div style="display: flex; flex-direction: column; gap: 4px"><h2 id="dress-title" style="margin: 0; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 28px; line-height: 1.1">Change avatar</h2><p style="margin: 0; font-size: 16px; line-height: 1.4; color: #5E536C">Who works at {{dressFor}}?</p></div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 14px">
+          <sc-for list="{{myCards}}" as="x" hint-placeholder-count="3"><button type="button" onClick="{{x.pick}}" aria-pressed="{{x.on}}" style="display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 22px 10px 16px; border: 3px solid {{x.edge}}; border-radius: 22px; background: #FFFFFF; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 18px; color: #2B2340; cursor: pointer"><span style="height: 138px; display: flex; align-items: flex-end"><sc-if value="{{is3d}}" hint-placeholder-val="{{ true }}"><dc-import name="Agent" avatar="{{x.id}}" mood="working" account="cwork" trim="#FFC93C" size="{{ 120 }}" hint-size="120px,130px"></dc-import></sc-if><sc-if value="{{isPixel}}" hint-placeholder-val="{{ false }}"><dc-import name="PixelAgent" avatar="{{x.id}}" mood="working" account="cwork" trim="#FFC93C" size="{{ 112 }}" hint-size="112px,136px"></dc-import></sc-if></span>{{x.t}}</button></sc-for>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px">
+          <button type="button" onClick="{{dressAll}}" style="min-height: 48px; padding: 0 20px; border: none; border-radius: 16px; background: #E4DCF0; font-family: 'Fredoka', sans-serif; font-weight: 500; font-size: 17px; color: #2B2340; cursor: pointer">Use for everyone</button>
+          <button type="button" onClick="{{closeDress}}" style="min-height: 48px; padding: 0 28px; border: none; border-radius: 16px; background: #2B2340; font-family: 'Fredoka', sans-serif; font-weight: 600; font-size: 17px; color: #FFFFFF; cursor: pointer">Done</button>
+        </div>
+      </section>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"start":{"editor":"enum","options":["live","first","add","floors","avatars"],"default":"live"},"look":{"editor":"enum","options":["3d","pixel"],"default":"3d"},"cols":{"editor":null},"settings":{"editor":null},"dress":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+const CODES = ["atlas", "bakery", "bakery-survey", "blog", "chess-engine", "Configs", "dotfiles", "kite", "podcast", "pong", "recipes", "tide-chart", "todo-app-v2", "trail-map", "weather-app"];
+const FROM = { '~/Codes': CODES, '~/Projects': ['garden-planner-v2'] };
+const TRIM = ['#FFC93C', '#FF8CC0', '#FFA04D', '#2DC4CA', '#9BD82E', '#4E90FF', '#FF6B6B', '#A98BFF'];
+const HOME = (n) => (CODES.indexOf(n) < 0 ? '~/Projects/' : '~/Codes/') + n;
+// the second agent at a desk gets a contrasting antenna colour
+const MATE = { '#2DC4CA': '#FF6B6B', '#FFC93C': '#4E90FF', '#FF8CC0': '#2DC4CA', '#9BD82E': '#A98BFF', '#4E90FF': '#FFC93C', '#FF6B6B': '#2DC4CA', '#A98BFF': '#9BD82E', '#FFA04D': '#4E90FF' };
+const WORD = { off: 'No session', idle: 'Idle', working: 'Working', needs: 'Needs you', done: 'Done' };
+const DOT = { off: '#CFC8DC', idle: '#A99DC0', working: '#4E90FF', needs: '#FFA04D', done: '#9BD82E' };
+const SCREEN = { off: '#2A2440', idle: '#B9AEDB', working: '#4E90FF', needs: '#FFA04D', done: '#B7E86A' };
+const FLOOR = { off: '#CBE0DB', idle: '#A6DFD3', working: '#A9CBFF', needs: '#FFC48A', done: '#C5EB92' };
+const LINE = { u: ['#FFFFFF', '#37315A', '6px 10px', 700], a: ['#EDE9F7', 'none', '0', 400], t: ['#8FB8FF', 'none', '0 0 0 16px', 400], ok: ['#B7E86A', 'none', '0 0 0 16px', 400], d: ['#A79FC0', 'none', '0', 400] };
+const hello = (n, acct) => [['d', HOME(n) + ' $ ' + acct], ['a', 'Ready. What should we work on?']];
+const AVATARS = [['robot', 'Robot'], ['cat', 'Ginger cat'], ['owl', 'Pink owl']];
+const TWO = '#2';
+const RANK = { needs: 4, done: 3, working: 2, idle: 1, off: 0 };
+const blank = () => ({ st: 'off', acct: '', def: '', lines: [], step: 0 });
+const STEPS = [['a', 'Let me look at the project first.'], ['t', 'Read the project files'], ['t', 'Edited 2 files'], ['ok', 'Tests passed']];
+
+// isometric room: one tile is 3.2 units, a unit is 48.5 x 28 px, a wall is 2.2 units of 56 px
+const P = 3.2, UX = 48.5, UY = 28, UZ = 56;
+const at = (x, y, z) => [(x - y) * UX, (x + y) * UY - (z || 0) * UZ];
+const pts = (l) => l.map((q) => at(q[0], q[1], q[2]).map((x) => x.toFixed(1)).join(',')).join(' ');
+const dark = (h, f) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(h.slice(i, i + 2), 16) * f).toString(16).padStart(2, '0')).join('');
+// rooms stay close to square, because an isometric room gets wider whichever way it grows
+const ROOMS = [[2, 2], [3, 2], [3, 3], [4, 3]];
+const demo = (start) => {
+  const s = {};
+  const put = (n, st, acct, task, more, extra) => { s[n] = Object.assign(blank(), { st, acct, def: acct, task, lines: hello(n, acct).slice(0, 1).concat(task ? [['u', task]] : [['a', 'Ready. What should we work on?']], more) }, extra || {}); };
+  if (start === 'first') return { list: [], s };
+  put('bakery', 'working', 'cwork', 'Add a loading state to the company setup form', [['a', 'I’ll find the form and see how it saves today.'], ['t', 'Read the setup form and its save handler'], ['a', 'The button stays active while saving, so a double click submits twice. I’ll disable it and show a spinner.'], ['t', 'Edited 2 files']], { long: true });
+  put('kite', 'needs', 'cwork', 'Fix the booking date filter', [['a', 'The filter compares dates in two time zones. I’ve changed it to use one.'], ['t', 'Edited 1 file'], ['a', 'I’d like to run the tests before I finish.']], { ask: 'npm test' });
+  put('recipes', 'done', 'cwork', 'Sort the ticket list by last reply', [['t', 'Edited 2 files'], ['ok', 'Tests passed'], ['a', 'Done. The list now sorts by last reply, newest first. Want me to commit it?']]);
+  if (start === 'add') return { list: ['bakery', 'kite', 'recipes'], s };
+  put('atlas', 'idle', 'claude', '', []);
+  s['garden-planner-v2'] = blank();
+  const list = ['bakery', 'kite', 'recipes', 'atlas', 'garden-planner-v2'];
+  if (start === 'avatars') { s.bakery.avatar = 'cat'; s.atlas.avatar = 'owl'; s.recipes.avatar = 'cat'; }
+  if (start !== 'floors') return { list, s };
+  put('blog', 'working', 'cwork', 'Write tests for the contact import', [['t', 'Read the import code'], ['t', 'Wrote 1 test file']], { long: true });
+  put('dotfiles', 'working', 'claude', 'Explain how agents get scheduled', [['t', 'Reading the scheduler']], { long: true });
+  put('todo-app-v2', 'idle', 'cwork', '', []);
+  put('tide-chart', 'done', 'cwork', 'Update the README', [['t', 'Edited 1 file'], ['a', 'Done. Ready for you to review.']]);
+  put('trail-map', 'working', 'cwork', 'Find unused components', [['t', 'Searching the project']], { long: true });
+  s['pong'] = blank();
+  s['weather-app'] = blank();
+  return { list: list.concat(['blog', 'dotfiles', 'todo-app-v2', 'tide-chart', 'trail-map', 'pong', 'weather-app']), s };
+};
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = Object.assign({ act: 1, adding: false, split2: false, copy: true, drafts: {}, zoom: 1, w: 880, h: 720, rw: 1440, rh: 900, split: 38, floor: 0, cap: 8, place: '~/Codes', avatar: 'robot' }, this.setup(props || {}));
+    this.rootRef = (el) => { this.rootEl = el; };
+    this.stageRef = (el) => { this.stageEl = el; };
+    this.scrollRef = (el) => { this.scrollEl = el; };
+    this.terms = {};
+    this.refs2 = {};
+  }
+  setup(p) {
+    const start = p.start || 'live';
+    const d = demo(start);
+    return { from: start, list: d.list, s: d.s, sel: d.list[0] || '', look: p.look === 'pixel' ? 'pixel' : '3d', cols: p.cols ? Number(p.cols) : 0, settings: p.settings === 'open', dress: p.dress === 'open', add: start === 'add', picked: start === 'add' ? { blog: true, atlas: true } : {} };
+  }
+  componentDidMount() {
+    if (this.state.from !== (this.props.start || 'live') || this.state.look !== (this.props.look === 'pixel' ? 'pixel' : '3d')) this.setState(this.setup(this.props));
+    const measure = () => {
+      if (!this.rootEl || !this.stageEl) return;
+      const n = { w: this.stageEl.clientWidth, h: this.stageEl.clientHeight, rw: this.rootEl.clientWidth, rh: this.rootEl.clientHeight };
+      const o = this.state;
+      if (n.w && (n.w !== o.w || n.h !== o.h || n.rw !== o.rw || n.rh !== o.rh)) this.setState(n);
+    };
+    this.ro = new ResizeObserver(measure);
+    if (this.rootEl) this.ro.observe(this.rootEl);
+    if (this.stageEl) this.ro.observe(this.stageEl);
+    measure();
+    this.iv = setInterval(() => this.beat(), 1100);
+  }
+  componentWillUnmount() { clearInterval(this.iv); if (this.ro) this.ro.disconnect(); }
+  componentDidUpdate(prev) {
+    if (prev && prev.look !== this.props.look) this.setState({ look: this.props.look === 'pixel' ? 'pixel' : '3d' });
+    const o = this.state;
+    if (!o.sel) return;
+    if (this.scrollEl && this.px && (this.lastSel !== o.sel || this.lastPx !== this.px.k)) {
+      const top = this.px.top, h = 150 * this.px.k, e = this.scrollEl;
+      if (top < e.scrollTop) e.scrollTop = Math.max(0, top - h * 0.7);
+      else if (top + h > e.scrollTop + e.clientHeight) e.scrollTop = top + h - e.clientHeight + 10;
+      this.lastPx = this.px.k;
+    }
+    this.lastSel = o.sel;
+    this.ids(o, o.sel).forEach((id) => {
+      const el = this.terms[id];
+      const key = o.s[id].lines.length + o.s[id].st + o.split2 + o.act;
+      if (el && el.dcKey !== key) { el.scrollTop = el.scrollHeight; el.dcKey = key; }
+    });
+  }
+  ids(o, n) { return o.s[n + TWO] ? [n, n + TWO] : [n]; }
+  refFor(id) { if (!this.refs2[id]) this.refs2[id] = (el) => { this.terms[id] = el; }; return this.refs2[id]; }
+  edit(n, f) { this.setState((o) => ({ s: Object.assign({}, o.s, { [n]: Object.assign({}, o.s[n], f(o.s[n])) }) })); }
+  beat() {
+    this.setState((o) => {
+      const tick = o.tick + 1;
+      const s = Object.assign({}, o.s);
+      let changed = false;
+      Object.keys(s).forEach((n) => {
+        const d = s[n];
+        if (d.st !== 'working' || d.long) return;
+        if (d.run) {
+          changed = true;
+          if (d.step < STEPS.length) s[n] = Object.assign({}, d, { step: d.step + 1, lines: d.lines.concat([STEPS[d.step]]) });
+          else s[n] = Object.assign({}, d, { st: 'done', run: false, lines: d.lines.concat([['a', 'Done. It’s ready for you to review.']]) });
+        } else if (tick > 14 && d.st === 'working') {
+          changed = true;
+          s[n] = Object.assign({}, d, { st: 'done', lines: d.lines.concat([['ok', 'Tests passed'], ['a', 'Done. It’s ready for you to review.']]) });
+        }
+      });
+      return changed ? { tick, s } : { tick };
+    });
+  }
+  begin(n, acct) {
+    this.edit(n, () => ({ st: 'idle', acct, def: acct, lines: hello(n, acct), step: 0, run: false, long: false }));
+    this.setState({ sel: n, act: 1, adding: false });
+  }
+  // done agents go back to idle once you have looked at them and moved on
+  go(n, act) {
+    const o = this.state;
+    const two = !!o.s[n + TWO];
+    const next = act || (n === o.sel ? o.act : two && RANK[o.s[n + TWO].st] > RANK[o.s[n].st] ? 2 : 1);
+    const seen = !o.sel ? [] : this.ids(o, o.sel).filter((id, i) => o.split2 || i + 1 === o.act);
+    const now = this.ids(o, n).filter((id, i) => o.split2 || i + 1 === next);
+    seen.forEach((id) => { if (now.indexOf(id) < 0 && o.s[id].st === 'done') this.edit(id, () => ({ st: 'idle' })); });
+    this.setState({ sel: n, act: next, adding: false, floor: Math.floor(o.list.indexOf(n) / o.cap) });
+  }
+  join(n, acct) {
+    const copy = this.state.copy;
+    const lines = [['d', HOME(n) + ' $ ' + acct + (copy ? ' --worktree agent-2' : '')], ['a', copy ? 'Ready, in my own copy of ' + n + '. What should I work on?' : 'Ready, in the same folder as agent 1. What should I work on?']];
+    this.setState((o) => ({ s: Object.assign({}, o.s, { [n + TWO]: { st: 'idle', acct, def: '', copy, lines, step: 0 } }), act: 2, adding: false }));
+  }
+  leave(id) {
+    this.setState((o) => {
+      const n = id.replace(TWO, '');
+      const s = Object.assign({}, o.s);
+      if (s[n + TWO]) {
+        if (id === n) s[n] = Object.assign({}, s[n + TWO], { def: s[n].def });
+        delete s[n + TWO];
+      } else s[n] = Object.assign({}, s[n], { st: 'off', lines: [], run: false });
+      return { s, act: 1, split2: false };
+    });
+  }
+  removeDesk(n) {
+    this.setState((o) => {
+      const list = o.list.filter((x) => x !== n);
+      const s = Object.assign({}, o.s);
+      delete s[n];
+      const i = Math.min(o.list.indexOf(n), list.length - 1);
+      return { list, s, sel: list[i] || '', act: 1, adding: false, floor: Math.max(0, Math.floor(i / o.cap)), zoom: 1 };
+    });
+  }
+  addDesks() {
+    this.setState((o) => {
+      const names = Object.keys(o.picked).filter((n) => o.picked[n] && o.list.indexOf(n) < 0);
+      if (!names.length) return {};
+      const s = Object.assign({}, o.s);
+      names.forEach((n) => { s[n] = blank(); });
+      return { s, list: o.list.concat(names), sel: names[0], act: 1, adding: false, split2: false, add: false, picked: {}, zoom: 1, floor: Math.floor(o.list.length / o.cap) };
+    });
+  }
+  renderVals() {
+    const o = this.state;
+    const s = o.s;
+    const stack = o.rw < 900;
+    const pixel = o.look === 'pixel';
+    const has = o.list.length > 0;
+    const ids = has ? this.ids(o, o.sel) : [];
+    const pair = ids.length > 1;
+    const act = pair ? o.act : 1;
+    const sid = ids[act - 1];
+
+    // which desks are in view: one floor in 3D, everything in pixel
+    const floorN = Math.max(1, Math.ceil(o.list.length / o.cap));
+    const floor = Math.min(o.floor, floorN - 1);
+    const here = pixel ? o.list : o.list.slice(floor * o.cap, (floor + 1) * o.cap);
+
+    // 3D room size
+    const room = ROOMS.find((r) => r[0] * r[1] > here.length) || ROOMS[3];
+    const nx = room[0] * P + 0.6, ny = room[1] * P + 0.6;
+    const slabs = pixel ? 0 : Math.min(floor, 2);
+    const wide = (nx + ny) * UX + 40;
+    const tall = (nx + ny) * UY + 150 + slabs * 34;
+    const fit = Math.min(1.3, o.w / wide, (o.h - 10) / tall);
+    const k = fit * o.zoom;
+    const cell = (i) => [(i + 1) % room[0], Math.floor((i + 1) / room[0])];
+    const org = (c) => [0.4 + c[0] * P, 0.4 + c[1] * P];
+    const selI = here.indexOf(o.sel);
+    const so = org(cell(Math.max(0, selI)));
+    const sp = at(so[0] + 1.2, so[1] + 1.4, 0.6);
+    const fx = o.zoom > 1 && selI >= 0 ? sp[0] : (nx - ny) * UX / 2;
+    const fy = o.zoom > 1 && selI >= 0 ? sp[1] : tall / 2 - 133;
+
+    // pixel room size: pick the columns that show the desks biggest, or the number you set
+    const cells = here.length + 2;
+    const size = (c) => { const r = Math.ceil(cells / c); return { c, r, w: 216 * c, h: 120 + 150 * r }; };
+    let pr = size(o.cols || 3);
+    if (!o.cols) {
+      const fits = [2, 3, 4, 5, 6].map(size).map((x) => Object.assign(x, { k: Math.min(o.w / x.w, o.h / x.h) }));
+      const best = fits.reduce((a, b) => (b.k > a.k ? b : a));
+      pr = best.k >= 0.75 ? best : size(Math.max(2, Math.min(6, Math.floor(o.w / 190))));
+    }
+    const pw = Math.min(5 / 3, (o.w - (pr.h * (o.w / pr.w) > o.h ? 12 : 0)) / pr.w);
+    const want = !o.cols && pr.k ? Math.min(pw, pr.k) : pw;
+    const pf = want >= 1 ? Math.floor(want * 3) / 3 : want;
+
+    const v = {
+      rootRef: this.rootRef, stageRef: this.stageRef, scrollRef: this.scrollRef,
+      is3d: !pixel, isPixel: pixel, hasProject: has, noProject: !has, settings: o.settings, adding1: o.add,
+      countText: !has ? 'No projects yet' : o.list.length + (o.list.length === 1 ? ' project' : ' projects'),
+      titleW: pixel ? 400 : 600, titleS: pixel ? '38px' : '28px', titleFont: pixel ? "'Jersey 10', 'Fredoka', sans-serif" : "'Fredoka', sans-serif",
+      stageT: 'translate(' + (o.w / 2 - fx * k).toFixed(1) + 'px,' + (o.h / 2 - fy * k).toFixed(1) + 'px) scale(' + k.toFixed(4) + ')',
+      stageP: 'scale(' + pf + ')', artW: pr.w + 'px', artH: pr.h + 'px', pxW: Math.round(pr.w * pf) + 'px', pxH: Math.round(pr.h * pf) + 'px', pxTop: Math.max(0, Math.floor((o.h - pr.h * pf) / 2)) + 'px',
+      room: {
+        c3: room[0] > 2, c4: room[0] > 3,
+        floor: pts([[0, 0], [nx, 0], [nx, ny], [0, ny]]), wallL: pts([[0, 0], [0, ny], [0, ny, 2.2], [0, 0, 2.2]]), wallR: pts([[0, 0], [nx, 0], [nx, 0, 2.2], [0, 0, 2.2]]),
+        trim: pts([[0, 0, 2.2], [0, ny, 2.2], [-0.18, ny, 2.2], [-0.18, -0.18, 2.2], [nx, -0.18, 2.2], [nx, 0, 2.2]]),
+        slabL: pts([[0, ny], [nx, ny], [nx, ny, -0.28], [0, ny, -0.28]]), slabR: pts([[nx, 0], [nx, ny], [nx, ny, -0.28], [nx, 0, -0.28]]),
+        gapL: pts([[0.5, ny - 0.3, 0.33], [nx - 0.3, ny - 0.3, 0.33], [nx - 0.3, ny - 0.3, 0.1], [0.5, ny - 0.3, 0.1]]), gapR: pts([[nx - 0.3, 0.5, 0.33], [nx - 0.3, ny - 0.3, 0.33], [nx - 0.3, ny - 0.3, 0.1], [nx - 0.3, 0.5, 0.1]])
+      },
+      slabs: Array.from({ length: slabs }, (_, i) => ({ top: (slabs - i) * 34 + 'px' })),
+      windows: Array.from({ length: room[1] - 1 }, (_, i) => ({ left: -i * P * UX + 'px', top: i * P * UY + 'px' })),
+      plants: [at(nx - 0.5, 0.5), at(0.5, ny - 0.5)].map((q) => ({ left: q[0] + 'px', top: q[1] + 'px' })),
+      walls: Array.from({ length: pr.c - 1 }, (_, i) => ({ left: (i + 1) * 216 + 'px', win: i % 3 === 0 && !(pr.c === 2), screen: i % 3 === 1 || pr.c === 2, door: i % 3 === 2 })),
+      use3d: () => this.setState({ look: '3d' }), usePixel: () => this.setState({ look: 'pixel' }),
+      use3dOn: !pixel, usePixelOn: pixel, use3dEdge: pixel ? '#DCD4EA' : '#5A35D8', usePixelEdge: pixel ? '#5A35D8' : '#DCD4EA',
+      use3dDot: pixel ? '2px solid #8C7FA3' : '6px solid #5A35D8', usePixelDot: pixel ? '6px solid #5A35D8' : '2px solid #8C7FA3',
+      openSettings: () => this.setState({ settings: true }), closeSettings: () => this.setState({ settings: false }),
+      dir: stack ? 'column' : 'row', termSize: o.split + '%',
+      barW: stack ? '100%' : '10px', barH: stack ? '10px' : '100%', barCur: stack ? 'row-resize' : 'col-resize', gripW: stack ? '44px' : '4px', gripH: stack ? '4px' : '44px'
+    };
+    const opt = (t, on, set) => ({ t, on, bg: on ? '#FFFFFF' : 'transparent', fg: on ? '#2B2340' : '#5E536C', pick: () => this.setState(set) });
+    const selAt = Math.max(0, o.list.indexOf(o.sel));
+    v.capOpts = [5, 8, 11].map((n) => opt(String(n), o.cap === n, { cap: n, floor: Math.floor(selAt / n), zoom: 1 }));
+    v.colOpts = [0, 2, 3, 4, 5].map((n) => opt(n ? String(n) : 'Auto', o.cols === n, { cols: n }));
+    const dotsOf = (l) => { const r = []; l.forEach((n) => this.ids(o, n).forEach((id) => { if (s[id].st === 'needs' || s[id].st === 'done') r.push(s[id].st); })); return r.sort((a, b) => RANK[b] - RANK[a]).slice(0, 4).map((x) => ({ c: DOT[x] })); };
+    v.manyFloors = !pixel && floorN > 1;
+    v.floors = Array.from({ length: floorN }, (_, i) => ({ t: 'Floor ' + (i + 1), on: i === floor, bg: i === floor ? '#FFD34F' : 'transparent', dots: dotsOf(o.list.slice(i * o.cap, (i + 1) * o.cap)), pick: () => this.setState({ floor: i, zoom: 1 }) })).reverse();
+
+    const pcell = (i) => ({ pleft: ((i + 1) % pr.c) * 216 + 'px', ptop: 111 + Math.floor((i + 1) / pr.c) * 150 + 'px' });
+    const spare = pixel || (here.length < o.cap && here.length + 1 < room[0] * room[1]);
+    this.px = pixel && selI >= 0 ? { k: pf, top: (111 + Math.floor((selI + 1) / pr.c) * 150) * pf } : null;
+    v.ghost = null;
+    if (spare && has) { const q = org(cell(here.length)); const g = at(q[0], q[1]); v.ghost = Object.assign({ left: g[0].toFixed(1) + 'px', top: g[1].toFixed(1) + 'px' }, pcell(here.length)); }
+    v.desks = here.map((n, i) => {
+      const c = cell(i);
+      const b = org(c);
+      const bp = at(b[0], b[1]);
+      const f = at(b[0] + 0.95, b[1] + 1.78);
+      const gi = o.list.indexOf(n);
+      const q = Object.assign({ n, trim: TRIM[gi % 8], z: 100 + c[0] + c[1] }, pcell(i));
+      const def = s[n].def;
+      const list = this.ids(o, q.n);
+      const two = list.length > 1;
+      const top = list.map((id) => s[id].st).sort((x, y) => RANK[y] - RANK[x])[0];
+      const on = top !== 'off';
+      const me = q.n === o.sel;
+      return {
+        n, left: f[0].toFixed(1) + 'px', top: f[1].toFixed(1) + 'px', z: q.z, pleft: q.pleft, ptop: q.ptop, pz: i + 1,
+        ox: bp[0].toFixed(1) + 'px', oy: bp[1].toFixed(1) + 'px', dz: 10 + c[0] + c[1], rug: FLOOR[top], scr: SCREEN[top], ring: me ? '#2B2340' : 'none',
+        trim: q.trim, t1: dark(q.trim, 0.75), t2: dark(q.trim, 0.86), v0: gi % 3 === 0 ? 'inline' : 'none', v1: gi % 3 === 1 ? 'inline' : 'none', v2: gi % 3 === 2 ? 'inline' : 'none',
+        empty: !on, quickAria: def ? 'Start ' + def + ' in ' + n : 'Choose an agent for ' + n, quick: () => (def ? this.begin(n, def) : this.go(n)),
+        hitW: two ? '190px' : '150px', hitH: two ? '190px' : '148px', tagX: two ? '80px' : '75px', tagY: two ? '154px' : '109px',
+        sym1: two ? '88px' : '128px', sym2: two ? '98px' : '156px', sym3: two ? '92px' : '178px',
+        working: list.some((id) => s[id].st === 'working') && !(two && o.look === 'pixel'),
+        dots: list.map((id) => ({ c: DOT[s[id].st] })),
+        tagBg: me ? '#FFD34F' : on ? '#2B2340' : '#FFFFFF', tagFg: me ? '#2B2340' : on ? '#FFFFFF' : '#5E536C', ptagBg: me ? '#FFD34F' : on ? '#2B2340' : '#FFFFFF',
+        aria: q.n + ', ' + list.map((id) => WORD[s[id].st]).join(' and '), pick: () => this.go(q.n),
+        agents: on ? list.map((id, m) => {
+          const d = s[id];
+          const size = two ? 94 : 100;
+          const need = d.st === 'needs';
+          const px = two ? [18, 114][m] : 30;
+          return {
+            avatar: d.avatar || o.avatar, st: d.st, acct: d.acct, trim: m ? MATE[q.trim] || '#FFC93C' : q.trim, size, w: size + 'px', h: Math.round(size * 1.08) + 'px',
+            x: (two ? [-88, 20][m] : -50) + 'px', y: (two ? [-112, -58][m] : -108) + 'px', px: px + 'px',
+            num: two ? String(m + 1) : '', numBg: me && act === m + 1 ? '#FFD34F' : '#FFFFFF',
+            bubble: need || d.st === 'done', bubBg: need ? '#FFB066' : '#C9F07F', bubText: need ? 'Needs you' : 'Done!',
+            bubX: two ? ['30%', '78%'][m] : '50%',
+            pbubble: need || d.st === 'done', pbubText: two ? (need ? '?' : '!') : need ? 'Needs you' : 'Done!', pbubX: two ? [-16, 70][m] + 'px' : need ? '76px' : '106px',
+            aria: 'Open ' + q.n + (two ? ' agent ' + (m + 1) : ' agent') + ', ' + WORD[d.st], pick: () => this.go(q.n, m + 1)
+          };
+        }) : []
+      };
+    });
+    const all = [];
+    o.list.forEach((n, i) => { const q = { n, trim: TRIM[i % 8] }; this.ids(o, n).forEach((id, m, l) => all.push({ id, n: q.n, m: m + 1, two: l.length > 1, trim: m ? MATE[q.trim] : q.trim, d: s[id] })); });
+    v.chips = [['needs', 'need you', 'needs you', '#FFE0C2'], ['done', 'done', 'done', '#E2F6C0'], ['working', 'working', 'working', '#FFFFFF'], ['idle', 'idle', 'idle', '#FFFFFF']].map((c) => {
+      const l = all.filter((x) => x.d.st === c[0]);
+      return { text: l.length + ' ' + (l.length === 1 ? c[2] : c[1]), bg: l.length ? c[3] : '#FFFFFF', dot: DOT[c[0]], tip: 'Go to the next one', go: () => { if (!l.length) return; const x = l[(l.findIndex((y) => y.id === sid) + 1) % l.length]; this.go(x.n, x.m); } };
+    });
+    v.chips = v.chips.filter((c) => !/^0/.test(c.text));
+    v.waiting = all.filter((x) => x.d.st === 'needs').concat(all.filter((x) => x.d.st === 'done')).slice(0, 4).map((x) => {
+      const need = x.d.st === 'needs';
+      return { title: x.n + (x.two ? ' agent ' + x.m : '') + (need ? ' needs you' : ' is done'), line: need ? 'Wants to run ' + x.d.ask : x.d.task, st: x.d.st, acct: x.d.acct, avatar: x.d.avatar || o.avatar, trim: x.trim, bg: need ? '#FFD3A6' : '#DDF4B5', pick: () => this.go(x.n, x.m) };
+    });
+    v.nobodyWaiting = !v.waiting.length;
+    const look = (id, m) => {
+      const d = s[id];
+      const work = d.acct === 'cwork';
+      return {
+        avatar: d.avatar || o.avatar, n: o.sel, num: String(m), path: HOME(o.sel), on: d.st !== 'off', st: d.st === 'off' ? 'idle' : d.st, acct: d.acct || 'claude', trim: m > 1 ? MATE[TRIM[selAt % 8]] : TRIM[selAt % 8],
+        dot: DOT[d.st], word: WORD[d.st], working: d.st === 'working', needs: d.st === 'needs', ask: '$ ' + (d.ask || ''), place: d.copy ? 'Own copy' : 'Main folder',
+        acctTip: work ? 'Work account' : 'Personal account', acctBg: work ? '#C2AEFF' : '#7FE3E0', acctFg: '#1B1830',
+        hint: d.st === 'working' ? 'Add a follow-up' : d.st === 'needs' ? 'Or type your answer' : d.st === 'done' ? 'Reply to ' + o.sel : 'Give ' + o.sel + ' a task'
+      };
+    };
+    if (!has) {
+      Object.assign(v, { cur: { on: false, off: false }, adding: false, firstAgent: false, showTabs: false, showPanes: false, isPair: false, canAdd: false, tabs: [], panes: [], panesDir: 'column' });
+    } else {
+    v.cur = look(sid, act);
+    const on = v.cur.on;
+    v.cur.off = !on || o.adding;
+    v.cur.askTitle = o.adding ? 'Who should join ' + o.sel + '?' : 'Who should sit here?';
+    v.adding = o.adding;
+    v.firstAgent = !o.adding;
+    v.showTabs = on;
+    v.showPanes = on && !o.adding;
+    v.isPair = pair;
+    v.canAdd = on && !pair;
+    v.addBg = o.adding ? '#37315A' : 'none';
+    v.split2 = o.split2;
+    v.splitBg = o.split2 ? '#EDE9F7' : 'none';
+    v.splitFg = o.split2 ? '#1B1830' : '#EDE9F7';
+    v.panesDir = stack ? 'row' : 'column';
+    v.tabs = ids.map((id, m) => {
+      const x = !o.adding && act === m + 1;
+      return { num: String(m + 1), numBg: x ? '#FFD34F' : '#B9B1D1', word: WORD[s[id].st], dot: DOT[s[id].st], on: x, bg: x ? '#37315A' : 'none', pick: () => this.go(o.sel, m + 1) };
+    });
+    v.panes = ids.map((id, m) => {
+      const d = s[id];
+      const draft = o.drafts[id] || '';
+      return Object.assign(look(id, m + 1), {
+        show: o.split2 || act === m + 1, ref: this.refFor(id), field: 'prompt-' + (m + 1), bar: pair && o.split2, edge: pair && o.split2 && !m && !stack ? '6px solid #6F6690' : 'none', draft,
+        lines: d.lines.map((l) => { const q = LINE[l[0]]; return { t: l[1], c: q[0], bg: q[1], pad: q[2], w: q[3] }; }),
+        type: (e) => { const t = e.target.value; this.setState((y) => ({ drafts: Object.assign({}, y.drafts, { [id]: t }) })); },
+        send: (e) => {
+          e.preventDefault();
+          const t = draft.trim();
+          if (!t) return;
+          this.edit(id, (x) => ({ st: 'working', task: t, run: true, long: false, step: 0, lines: x.lines.concat([['u', t]]) }));
+          this.setState((y) => ({ drafts: Object.assign({}, y.drafts, { [id]: '' }) }));
+        },
+        allow: () => this.edit(id, (x) => ({ st: 'working', run: true, long: false, step: 3, lines: x.lines.concat([['t', '$ ' + x.ask]]) })),
+        deny: () => this.edit(id, (x) => ({ st: 'idle', lines: x.lines.concat([['d', 'Not run. Tell me what to do instead.']]) }))
+      });
+    }).filter((p) => p.show);
+    }
+    const last = has ? s[o.sel].def : '';
+    v.claudeNote = !o.adding && last === 'claude' ? 'Personal · last used' : 'Personal account';
+    v.cworkNote = !o.adding && last === 'cwork' ? 'Work · last used' : 'Work account';
+    const start = (acct) => (o.adding ? this.join(o.sel, acct) : this.begin(o.sel, acct));
+    v.startClaude = () => start('claude');
+    v.startCwork = () => start('cwork');
+    v.removeDesk = () => this.removeDesk(o.sel);
+    v.addAgent = () => this.setState({ adding: !o.adding });
+    v.flipSplit = () => this.setState({ split2: !o.split2 });
+    v.copyOn = o.copy;
+    v.sameOn = !o.copy;
+    v.copyEdge = o.copy ? '#A98BFF' : '#37315A';
+    v.sameEdge = o.copy ? '#37315A' : '#A98BFF';
+    v.copyPick = () => this.setState({ copy: true });
+    v.samePick = () => this.setState({ copy: false });
+    v.endSession = () => this.leave(sid);
+    // avatars: every agent follows the default until it gets its own
+    v.defAvatar = o.avatar;
+    const card = (now, pick) => AVATARS.map((a) => ({ id: a[0], t: a[1], on: now === a[0], edge: now === a[0] ? '#5A35D8' : '#DCD4EA', pick: () => pick(a[0]) }));
+    v.defCards = card(o.avatar, (id) => this.setState({ avatar: id }));
+    v.dress = o.dress && has && s[sid].st !== 'off';
+    if (v.dress) {
+      const mine = s[sid].avatar || o.avatar;
+      v.myCards = card(mine, (id) => this.edit(sid, () => ({ avatar: id })));
+      v.dressAll = () => this.setState((y) => { const t = {}; Object.keys(y.s).forEach((id) => { t[id] = Object.assign({}, y.s[id], { avatar: '' }); }); return { s: t, avatar: mine, dress: false }; });
+      v.dressFor = pair ? o.sel + ' agent ' + act : o.sel;
+    } else { v.myCards = []; v.dressFor = ''; }
+    v.openDress = () => this.setState({ dress: true });
+    v.closeDress = () => this.setState({ dress: false });
+    v.openAdd = () => this.setState({ add: true, picked: {}, settings: false });
+    v.closeAdd = () => this.setState({ add: false });
+    v.addDesks = () => this.addDesks();
+    v.places = Object.keys(FROM).map((t) => ({ t, on: o.place === t, edge: o.place === t ? '#5A35D8' : '#DCD4EA', bg: '#FFFFFF', pick: () => this.setState({ place: t }) }));
+    v.folders = FROM[o.place].map((n) => { const have = o.list.indexOf(n) >= 0; return { n, have, on: have || !!o.picked[n], fg: have ? '#6B6079' : '#2B2340', flip: () => this.setState({ picked: Object.assign({}, o.picked, { [n]: !o.picked[n] }) }) }; });
+    const picks = Object.keys(o.picked).filter((n) => o.picked[n]).length;
+    v.noPick = !picks;
+    v.addLabel = picks > 1 ? 'Add ' + picks + ' desks' : 'Add desk';
+    v.addBtnBg = picks ? '#2B2340' : '#DCD4EA';
+    v.addBtnFg = picks ? '#FFFFFF' : '#6B6079';
+    v.zoomDesk = () => this.setState({ zoom: 2.1 });
+    v.zoomAll = () => this.setState({ zoom: 1 });
+    v.dragStart = (e) => { this.drag = true; if (e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId); };
+    v.dragMove = (e) => {
+      if (!this.drag || !this.rootEl) return;
+      const r = this.rootEl.getBoundingClientRect();
+      const f = stack ? (r.bottom - e.clientY) / r.height : (r.right - e.clientX) / r.width;
+      this.setState({ split: Math.round(Math.max(26, Math.min(64, f * 100)) * 10) / 10 });
+    };
+    v.dragEnd = () => { this.drag = false; };
+    return v;
+  }
+}
+</script>
+</body>
+</html>

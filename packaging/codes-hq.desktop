@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Codes HQ
+GenericName=Coding agents office
+Comment=Your Claude Code agents as characters in an office, with their terminals
+Exec=codes-hq %f
+Icon=codes-hq
+Terminal=false
+Categories=Development;
+Keywords=claude;agent;terminal;herdr;
+StartupWMClass=codes-hq
