@@ -2,8 +2,8 @@
 
 Your coding agents, at their desks. Codes HQ is a Linux desktop app that shows your Claude Code sessions as characters in an office. A project folder is a **desk**, a running Claude Code session is an **agent** sitting at it, and you can see at a glance who is working, who is done and who needs you. The agent's real terminal is right beside the office.
 
-![The 3D office](design/previews/10-mixed-3d.png)
-![The pixel office](design/previews/11-mixed-pixel.png)
+![The 3D office](docs/screenshots/office-3d.png)
+![The pixel office](docs/screenshots/office-pixel.png)
 
 > **Linux and Wayland only.** Codes HQ is built and used daily on Arch (Hyprland). Other Wayland desktops should work but aren't tested yet. There is no X11, macOS or Windows build.
 
@@ -114,7 +114,7 @@ cargo run -p codes-hq -- --demo
 just check        # lint, tests and live tests against a real herdr-core
 ```
 
-The design and how it's built are in `docs/`: `SPEC.md` (every screen), `DECISIONS.md` (what was decided and why), `ARCHITECTURE.md`, `RENDERING.md` and `ROADMAP.md`. `design/prototype/` is the clickable design (`python3 -m http.server 8000` there). Built with [GPUI](https://www.gpui.rs) and the terminal emulator from [Sheprd](https://github.com/sheprd-labs/sheprd).
+The design and how it's built are in `docs/`: `SPEC.md` (every screen), `DECISIONS.md` (what was decided and why), `ARCHITECTURE.md`, `RENDERING.md` and `ROADMAP.md`. `design/prototype/` is the clickable design (`python3 -m http.server 8000` there); its previews in `design/previews/` are mockups, while `docs/screenshots/` shows the real app (`codes-hq --demo`). Built with [GPUI](https://www.gpui.rs) and the terminal emulator from [Sheprd](https://github.com/sheprd-labs/sheprd).
 
 All character art is original. Please don't contribute artwork based on existing characters or logos.
 
