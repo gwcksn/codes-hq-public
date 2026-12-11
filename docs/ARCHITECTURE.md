@@ -169,5 +169,6 @@ Measured on the Zenbook with a release build:
 | 11 animated agents, nothing printing | under 5% of one CPU core |
 | 4 agents printing at full speed | no dropped frames in the office, key press to screen under 30 ms |
 | Window hidden or on another workspace | no animation work at all |
+| Memory after a day of use | under 300 MB resident (`ps -o rss= -C codes-hq`); GPU memory not counted |
 
 Animations run at 15 fps in 3D and 2–6 fps in pixel, from one shared timer that repaints only the office. Don't call `request_animation_frame` all the time: it would redraw at the screen's full rate.
