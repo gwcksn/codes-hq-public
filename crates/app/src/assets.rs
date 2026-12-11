@@ -70,11 +70,12 @@ fn manifest() -> &'static serde_json::Value {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ImageKey {
     /// A whole 3D animation (`robot_claude_idle`) with its accent.
-    Sheet { name: String, accent: u32 },
+    /// `lying`: turned on its side for a nap, on a bigger square canvas.
+    Sheet { name: String, accent: u32, lying: bool },
     /// A 3D tile (`desk0`) with tint masks and their colours.
     Tile { name: String, tints: Vec<(&'static str, u32)> },
     /// A pixel animation, enlarged `n` times with nearest-neighbour.
-    PixelSheet { name: String, accent: u32, n: u32 },
+    PixelSheet { name: String, accent: u32, n: u32, lying: bool },
     /// A pixel tile, tinted and enlarged `n` times.
     PixelTile { name: String, tints: Vec<(&'static str, u32)>, n: u32 },
     /// The pixel room's background: walls, wall art, coffee corner, floor
@@ -94,15 +95,18 @@ pub struct Loaded {
 
 pub fn load(key: &ImageKey) -> Result<Loaded, String> {
     match key {
-        ImageKey::Sheet { name, accent } => {
+        ImageKey::Sheet { name, accent, lying } => {
             let anim = &manifest()["sprites"]["3d"]["animations"][name];
             let frames = anim["frames"].as_u64().unwrap_or(1).max(1) as u32;
             let fps = anim["fps"].as_f64().unwrap_or(1.0) as f32;
             let dir = dir().join("sprites/3d");
             let base = open_rgba(dir.join(format!("{name}.png")))?;
             let mask = open_gray(dir.join(format!("{name}_tint.png")))?;
-            let image = tinted(&base, &[(mask, *accent)], frames);
-            Ok(Loaded { image, frames: frames as usize, fps })
+            let mut out = tint_frames(&base, &[(mask, *accent)], frames);
+            if *lying {
+                out = out.iter().map(|f| rotate_into(f, LYING_DEGREES, LYING_SIDE)).collect();
+            }
+            Ok(Loaded { image: render(out), frames: frames as usize, fps })
         }
         ImageKey::Tile { name, tints } => {
             let dir = dir().join("tiles/3d");
@@ -113,14 +117,19 @@ pub fn load(key: &ImageKey) -> Result<Loaded, String> {
                 .collect::<Result<Vec<_>, String>>()?;
             Ok(Loaded { image: tinted(&base, &masks, 1), frames: 1, fps: 0.0 })
         }
-        ImageKey::PixelSheet { name, accent, n } => {
+        ImageKey::PixelSheet { name, accent, n, lying } => {
             let anim = &manifest()["sprites"]["pixel"]["animations"][name];
             let frames = anim["frames"].as_u64().unwrap_or(1).max(1) as u32;
             let fps = anim["fps"].as_f64().unwrap_or(1.0) as f32;
             let dir = dir().join("sprites/pixel");
             let base = open_rgba(dir.join(format!("{name}.png")))?;
             let mask = open_gray(dir.join(format!("{name}_tint.png")))?;
-            let out = tint_frames(&base, &[(mask, *accent)], frames).into_iter().map(|f| enlarge(&f, *n)).collect();
+            let out = tint_frames(&base, &[(mask, *accent)], frames)
+                .into_iter()
+                // A nap is a quarter turn, which keeps every pixel square.
+                .map(|f| if *lying { image::imageops::rotate90(&f) } else { f })
+                .map(|f| enlarge(&f, *n))
+                .collect();
             Ok(Loaded { image: render(out), frames: frames as usize, fps })
         }
         ImageKey::PixelTile { name, tints, n } => {
@@ -242,6 +251,50 @@ fn enlarge(img: &RgbaImage, n: u32) -> RgbaImage {
     image::imageops::resize(img, img.width() * n, img.height() * n, image::imageops::FilterType::Nearest)
 }
 
+/// A napping agent in 3D is turned this far (clockwise) onto a square canvas
+/// this wide, which holds the 200 × 250 picture turned any way.
+pub const LYING_DEGREES: f32 = 60.;
+pub const LYING_SIDE: u32 = 330;
+
+/// `img` turned clockwise by `deg` about its centre, onto a transparent
+/// `side` × `side` square with the same centre. Bilinear, on premultiplied
+/// colour so the edges don't darken.
+pub fn rotate_into(img: &RgbaImage, deg: f32, side: u32) -> RgbaImage {
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let (sin, cos) = deg.to_radians().sin_cos();
+    let c = side as f32 / 2.;
+    let mut out = RgbaImage::new(side, side);
+    let at = |x: i32, y: i32| -> [f32; 4] {
+        if x < 0 || y < 0 || x >= img.width() as i32 || y >= img.height() as i32 {
+            return [0.; 4];
+        }
+        let p = img.get_pixel(x as u32, y as u32).0;
+        let a = p[3] as f32;
+        [p[0] as f32 * a, p[1] as f32 * a, p[2] as f32 * a, a]
+    };
+    for y in 0..side {
+        for x in 0..side {
+            let (dx, dy) = (x as f32 + 0.5 - c, y as f32 + 0.5 - c);
+            // Back to the picture: the inverse turn.
+            let (sx, sy) = (dx * cos + dy * sin + w / 2. - 0.5, -dx * sin + dy * cos + h / 2. - 0.5);
+            let (x0, y0) = (sx.floor(), sy.floor());
+            let (fx, fy) = (sx - x0, sy - y0);
+            let mut acc = [0f32; 4];
+            for (ox, oy, wt) in [(0, 0, (1. - fx) * (1. - fy)), (1, 0, fx * (1. - fy)), (0, 1, (1. - fx) * fy), (1, 1, fx * fy)] {
+                let p = at(x0 as i32 + ox, y0 as i32 + oy);
+                for i in 0..4 {
+                    acc[i] += p[i] * wt;
+                }
+            }
+            if acc[3] > 0.5 {
+                let a = acc[3];
+                out.put_pixel(x, y, image::Rgba([(acc[0] / a).round() as u8, (acc[1] / a).round() as u8, (acc[2] / a).round() as u8, a.round() as u8]));
+            }
+        }
+    }
+    out
+}
+
 fn to_bgra(img: &RgbaImage) -> RgbaImage {
     let mut out = img.clone();
     for p in out.pixels_mut() {
@@ -305,6 +358,19 @@ fn tint_frames(base: &RgbaImage, masks: &[(GrayImage, u32)], frames: u32) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quarter_turn_moves_the_top_to_the_right() {
+        // A mark at the top middle ends up at the right middle, turned clockwise.
+        let mut img = RgbaImage::new(5, 5);
+        for y in 0..2 {
+            img.put_pixel(2, y, image::Rgba([200, 10, 10, 255]));
+        }
+        let out = rotate_into(&img, 90., 9);
+        let mid = out.get_pixel(6, 4).0;
+        assert!(mid[3] > 200 && mid[0] > 150, "{mid:?}");
+        assert_eq!(out.get_pixel(4, 1).0[3], 0);
+    }
 
     #[test]
     fn enlarging_keeps_pixels_sharp() {

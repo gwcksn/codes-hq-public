@@ -9,6 +9,9 @@
 mod add;
 mod agents;
 mod assets;
+mod code;
+mod demo_repo;
+mod git;
 mod hq;
 mod notify;
 mod office;
@@ -81,9 +84,18 @@ fn run_window(folder: Option<PathBuf>, demo: bool, big: bool, theme: Option<Them
     }
     let mut office = Office::load(&paths.office_file()).map_err(|e| format!("{}: {e}", paths.office_file().display()))?;
     if demo && office.desks.is_empty() {
-        let more: &[_] = if big { &hq::DEMO_MORE } else { &[] };
-        for (name, _, _) in hq::DEMO.iter().chain(more) {
-            office.add_desk(PathBuf::from("/home/demo/Codes").join(name));
+        // Named floors (D31): Work, and with --demo-big a second one.
+        office.rename_floor(0, "Work");
+        for (name, _, _) in hq::DEMO.iter() {
+            // bakery gets a real (throwaway) repository, for Changes and Files.
+            let real = (*name == "bakery").then(|| demo_repo::seed(&paths.state_dir.join("bakery"))).flatten();
+            office.add_desk_to(real.unwrap_or_else(|| PathBuf::from("/home/demo/Codes").join(name)), 0);
+        }
+        if big {
+            let f = office.add_floor("Freelance");
+            for (name, _, _) in hq::DEMO_MORE.iter() {
+                office.add_desk_to(PathBuf::from("/home/demo/Codes").join(name), f);
+            }
         }
     }
     if let Some(t) = theme {

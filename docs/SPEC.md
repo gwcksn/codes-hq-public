@@ -110,6 +110,24 @@ An empty room with a coffee corner. A card says "Your office is empty" / "Add a 
 - **A desk with terminals and no agent** (D24) shows its tabs (**+ Add agent** first, then the terminals) and the open terminal. The header is only the desk's name and "No agent · 1 terminal". The character stays away and the desk looks empty in the office; only the lamp shows what runs. Closing the last terminal brings back "Who should sit here?". Adding an agent later doesn't touch the terminals.
 - **Remove desk** asks you to close the desk's terminals first.
 
+## 8b. Changes and Files (E1, E2; D28, D29)
+
+- The desk's tab row gets **Changes N** (the number of changed files) and **Files**, on the right before **Agent + terminal**. Changes shows only for a git repository; Files for any folder. Picking one replaces the terminal panel; picking an agent or terminal tab brings it back.
+- Both show the folder of the agent tab picked last: its own copy if it has one, else the desk folder. In the desk folder, `.claude/worktrees/` is left out.
+- **Changes** (`E1Changes`, `E1Diff`):
+  - At the top: **Commit to <branch>**, **Generate message**, the message field (Enter is a new line, Ctrl+Enter commits), then **Commit N files** and **Push**. Commit needs a message and something staged; Push needs commits that aren't pushed yet.
+  - **Staged** and **Changes** lists: name, dim folder, `+added −removed`, the letter (M, A, D, R, ?) and **−** / **+**. **Unstage all** and **Stage all** on the headers. Clicking a file shows its diff.
+  - The diff: a header per hunk (the function git names), old and new line numbers, green and red lines, coloured code. Below the lists in a narrow panel, beside them in a wide one.
+  - **Secrets** (`E1Secret`): a staged file that looks like it holds secrets (`.env`, keys, `PASSWORD=` …) gets a red card, "<file> looks like it holds secrets", with **Unstage <file>** and **Commit anyway**. Commit waits for one of them. Its values show as dots in the diff.
+  - **Generate message** asks the account that works at the desk (the picked agent's; for a desk with no agent, the first account) to write a message from the staged diff. It shows "Writing…" and fills the field; it never commits by itself.
+  - Git runs in the background with "Committing…" / "Pushing…". If it fails, the notice bar shows git's message. Git's own hooks run as usual.
+- **Files** (`E2Files`, `E2Wide`, `E2Evening`):
+  - A folder tree on the left (git's files, ignored ones left out); changed files are coloured with their letter.
+  - On the right: tabs for open files (up to 8), the code with line numbers and coloured bars where it changed, and a footer: language, number of lines, **Read only**, **Open in editor**.
+  - **Open in editor** opens a terminal tab at the desk running `$EDITOR` (or `nvim`) on the file.
+  - A file over 2 MB says "Too big to show"; a binary one says "Binary file".
+- Colours follow Evening and Night (D20).
+
 ## 9. Waiting bar
 
 Under the office (D22): agents that need you first, then commands that stopped, then agents that are done, at most four. It reads like terminal output in the terminal's font (Lilex 13), written straight on the sky's lowest band so it blends with the office (no edge, no box), one row per item:
@@ -128,7 +146,7 @@ A row lights up on hover. Clicking an item selects that agent, switches floor an
 
 ## 10. Office size
 
-**3D:** an isometric room gets wider whichever way it grows, so the room stays close to square and then a new floor opens.
+**3D:** an isometric room gets wider whichever way it grows, so the room stays close to square. Each floor (§10a) is its own room, at most 11 desks.
 
 | Desks on the floor | Grid (one cell is the coffee corner) |
 |---|---|
@@ -137,20 +155,33 @@ A row lights up on hover. Clicking an item selects that agent, switches floor an
 | 6–8 | 3×3 |
 | 9–11 | 4×3 |
 
-- Setting **Desks per floor**: 5, 8 (default) or 11.
-- With more than one floor, a floor list appears top left, highest floor on top, with orange and green dots for agents that need you or are done.
 - Two round buttons: zoom to this desk, show the whole office.
 
-**Pixel:** setting **Columns**: Auto (default), 2, 3, 4 or 5. The room grows downward and scrolls. Auto picks the number of columns that shows the desks biggest.
+**Pixel:** each floor is its own room. Setting **Columns**: Auto (default), 2, 3, 4 or 5. The room grows downward and scrolls. Auto picks the number of columns that shows the desks biggest.
+
+## 10a. Floors (E11, D31; `E11Floors` … `E11Pixel`)
+
+- Floors are yours to name and order, for example Work, Freelance, Personal. A new office has one, "Floor 1"; an office from before keeps its floors as "Floor 1", "Floor 2", … the way they were filled.
+- **The building** (D34), always there once you have a desk: a little building in the office's wall and trim colours, one storey per floor, floor 1 at the bottom above a lobby with a door. Each storey shows the floor's name, one window per desk (lit while an agent runs there) and a lamp for the most urgent agent there (orange needs you, green done). The open floor has a lighter wall and a yellow bar on the left. Clicking a storey shows that floor; the gear on the roof opens Manage floors. In 3D it stands over the room's top-left corner; in pixel art it stands above the room, with square edges and Jersey 10 names. The E11 previews show the older list and tabs.
+- **Manage floors** (also from Settings) is a page in place of the office, like Settings, drawn as the building cut open. On top, a dashed storey: **+ Build a floor**, **New floor name** and **Build**; an empty name makes "Floor N". Under the roof, one storey per floor, last floor first: its number, its name (renamed in place), its number of desks, ↑ ↓ to move it up or down the building, × to remove it, and its desks as doors. "A floor has room for 11 desks." **←** or Esc closes it, back to Settings if it was opened from there.
+  - Clicking a desk asks where it goes: the other floors, a full one greyed out.
+  - **Removing a floor never removes a desk.** An empty floor goes at once. One with desks asks "Remove Freelance? Move its 2 desks to:" the other floors (one without room greyed out) or **Keep floor**. The last floor can't be removed.
+- **Under the desk's name,** after its state: its floor with ▾. The menu "Move this desk to" lists the floors (✓ on its own, full ones greyed out) and Manage floors.
+- **Add projects** asks which floor when there is more than one: the open one, or the first with room. A full one can't be picked; folders that don't fit go to the next floor with room, or a new floor.
+- **An empty floor** shows "Work is empty", "Add a project here, or move a desk from another floor.", with **Add project** and **Move a desk** (which opens Manage floors).
+- **The folded rail** (D21) lists each floor's desks under its name, numbered straight through.
+- Moving or renaming never touches a session or a folder.
 
 Where there is a free cell, a dashed tile with **+** adds a project.
 
 ## 11. Settings (`07-settings-3d.png`, `08-settings-pixel.png`)
 
+A page in place of the office (D33); the terminal stays on the right. The gear, the rail's gear or **Ctrl+Shift+,** opens it; **←** or **Esc** closes it. If the office is folded, the page shows while it is open and the rail comes back after. The previews show the old modal; the options are the same, grouped as **Office** (style, theme, avatar, floors, columns) and **Alerts** (sounds), and sized like the office header.
+
 1. **Office style:** 3D or pixel art. Switches at once and never touches sessions.
 2. **Office theme (D20):** **Auto** (follows Omarchy's light or dark theme and switches with it), **Evening** or **Night**. The whole window changes, terminal included; sessions and the terminal's contents don't.
 3. **Avatar:** the default for agents without their own.
-4. **Desks per floor** in 3D, or **Columns** in pixel.
+4. **Floors:** how many, and **Manage floors** (§10a). In pixel art also **Columns**.
 5. **Sounds (D26):** On or Off.
 
 All settings are saved.

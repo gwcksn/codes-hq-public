@@ -74,6 +74,13 @@ pub struct Config {
     pub places: Option<Vec<String>>,
     #[serde(default)]
     pub motion: Motion,
+    /// Idle agents walk around the office (E9). Off keeps them at their desks.
+    #[serde(default = "yes")]
+    pub life: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// What a new config file says. Comments help whoever edits it by hand.
@@ -85,6 +92,10 @@ pub const DEFAULT_TEXT: &str = r#"# Codes HQ settings. Edit by hand; the app rea
 
 # "full" or "reduced" (first frame only, no floating symbols).
 motion = "full"
+
+# Idle agents leave their desks for coffee, a nap, a chat, the plants or a
+# game, and run back when work arrives. false keeps them at their desks.
+life = true
 
 # Each account is one way to start Claude Code. With more than one, a new
 # agent asks which to use. `outfit` is "casual" or "tie"; left out, accounts

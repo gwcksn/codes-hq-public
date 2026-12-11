@@ -3,7 +3,9 @@
 
 pub mod config;
 pub mod files;
+pub mod git;
 pub mod hooks;
+pub mod life;
 pub mod office;
 pub mod paths;
 pub mod projects;

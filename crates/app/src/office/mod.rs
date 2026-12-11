@@ -2,8 +2,10 @@
 //! `render` builds a scene in room units from the app state; `paint`
 //! scales it into the view.
 
+mod building;
 pub mod geom;
 pub mod images;
+mod life;
 mod paint;
 pub mod pixel;
 
@@ -12,6 +14,7 @@ use crate::hq::Hq;
 use crate::theme;
 use codes_hq_model::State;
 use codes_hq_model::config::Motion;
+use codes_hq_model::life::Lives;
 use geom::{Room, UX, UY, agent_foot, at, cell, desk_origin, rug};
 use gpui::{
     Context, CursorStyle, Entity, EventEmitter, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
@@ -41,6 +44,8 @@ pub enum OfficeEvent {
     Quick(usize),
     /// The dashed tile in a free cell: open Add projects.
     Add,
+    /// "Manage floors" under the floor list, or "Move a desk" (D31).
+    Floors,
 }
 
 /// Scale and centre of the painted room.
@@ -71,12 +76,14 @@ impl Cam {
 }
 
 /// One thing to draw, in room screen units.
+#[derive(Clone)]
 pub enum Item {
     Poly(Vec<(f32, f32)>, u32),
     Outline { pts: Vec<(f32, f32)>, color: u32, alpha: f32, width: f32 },
     Image { img: Arc<RenderImage>, frame: usize, x: f32, y: f32, w: f32, h: f32 },
     /// A desk's name. `lamp`: a command at the desk runs (green) or stopped (red), D19.
-    Label { cx: f32, top: f32, text: String, bg: u32, fg: u32, dots: Vec<u32>, struck: bool, lamp: Option<u32> },
+    /// `sub`: what its agent is doing away from the desk (E9), lighter, after the name.
+    Label { cx: f32, top: f32, text: String, sub: Option<&'static str>, bg: u32, fg: u32, dots: Vec<u32>, struck: bool, lamp: Option<u32> },
     /// The dashed "add project" tile in a free cell.
     Ghost(Vec<(f32, f32)>, (f32, f32)),
     Bubble { cx: f32, top: f32, text: &'static str, bg: u32 },
@@ -84,6 +91,10 @@ pub enum Item {
     Badge { cx: f32, cy: f32, n: usize, on: bool },
     Plus { cx: f32, cy: f32 },
     Float { text: &'static str, x: f32, y: f32, alpha: f32 },
+    /// A sleeper's "z z z", each smaller; `size` is the first z's (E9).
+    Zzz { x: f32, y: f32, size: f32, alpha: f32, pixel: bool },
+    /// A chatter's white pill with three dots, top-left at (`x`, `y`) (E9).
+    Chat { x: f32, y: f32, w: f32, h: f32, alpha: f32 },
     /// Plain rectangles (the pixel ring).
     Rects { rects: Vec<(f32, f32, f32, f32)>, color: u32, alpha: f32 },
     /// A see-through shape: lamp light on the floor (D20).
@@ -197,6 +208,8 @@ pub struct OfficeView {
     hits: Rc<RefCell<Vec<Hit>>>,
     hovered: Option<HitKind>,
     arrived: HashMap<String, Instant>,
+    /// Who is away from their desk, and where (E9). Only for show.
+    lives: Lives,
     /// Pixel: how far the room is scrolled, in logical pixels.
     scroll: Rc<Cell<f32>>,
     /// The view's size and the display's scale factor at the last paint.
@@ -230,6 +243,7 @@ impl OfficeView {
             hits: Rc::new(RefCell::new(Vec::new())),
             hovered: None,
             arrived: HashMap::new(),
+            lives: Lives::default(),
             scroll: Rc::new(Cell::new(0.)),
             view: Rc::new(Cell::new((0., 0.))),
             scale_factor: 1.,
@@ -270,60 +284,79 @@ impl OfficeView {
         cx.notify();
     }
 
-    /// With more than one floor: the list top left, highest on top, with an
-    /// orange or green dot for each agent there that needs you or is done.
-    fn floor_list(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+    /// The orange and green dots of a floor: agents there that need you
+    /// or are done, most urgent first, at most four.
+    fn floor_dots(hq: &crate::hq::Hq, f: usize) -> Vec<State> {
+        let mut dots: Vec<State> = hq
+            .floor_desks(f)
+            .flat_map(|d| hq.office.desks[d].agents.iter().map(|a| hq.agent_state(&a.id)))
+            .filter(|s| matches!(s, State::NeedsYou | State::Done))
+            .collect();
+        dots.sort_by_key(|s| std::cmp::Reverse(s.urgency()));
+        dots.truncate(4);
+        dots
+    }
+
+    /// A floor with no desk, in an office that has some (E11Empty).
+    fn empty_floor(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let hq = self.hq.read(cx);
-        let count = hq.floor_count();
-        if count < 2 {
+        let f = hq.floor.min(hq.floor_count() - 1);
+        if hq.office.desks.is_empty() || hq.office.floor_len(f) > 0 {
             return None;
         }
-        let shown = hq.floor.min(count - 1);
-        let mut list = div()
-            .absolute()
-            .left(px(24.))
-            .top(px(8.))
-            .flex()
-            .flex_col()
-            .gap_1()
-            .p(px(6.))
-            .rounded(px(20.))
-            .bg(rgb(theme::pal().card))
-            .shadow_md();
-        for f in (0..count).rev() {
-            let mut dots: Vec<State> = hq
-                .floor_desks(f)
-                .flat_map(|d| hq.office.desks[d].agents.iter().map(|a| hq.agent_state(&a.id)))
-                .filter(|s| matches!(s, State::NeedsYou | State::Done))
-                .collect();
-            dots.sort_by_key(|s| std::cmp::Reverse(s.urgency()));
-            dots.truncate(4);
-            let on = f == shown;
-            list = list.child(
-                div()
-                    .id(("floor", f))
-                    .h(px(46.))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(14.))
-                    .px(px(14.))
-                    .rounded(px(14.))
-                    .when(on, |d| d.bg(rgb(theme::SELECTED)))
-                    .when(!on, |d| d.hover(|s| s.bg(rgb(theme::pal().card_hover))))
-                    .font_family(theme::FONT_TITLE)
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_size(px(16.))
-                    .text_color(rgb(if on { theme::INK } else { theme::pal().text }))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| this.hq.update(cx, |hq, cx| hq.show_floor(f, cx))))
-                    .child(format!("Floor {}", f + 1))
-                    .child(div().flex().gap_1().children(
-                        dots.into_iter().map(|s| div().size(px(10.)).rounded_full().bg(rgb(theme::state_dot(s)))),
-                    )),
-            );
-        }
-        Some(list.into_any_element())
+        let name = hq.office.floors.get(f).map(|f| f.name.clone()).unwrap_or_default();
+        let p = theme::pal();
+        let button = |id: &'static str, label: &'static str, strong: bool| {
+            div()
+                .id(id)
+                .h(px(36.))
+                .px(px(16.))
+                .flex()
+                .items_center()
+                .rounded(px(10.))
+                .border_1()
+                .border_color(rgb(if strong { p.button } else { p.edge_strong }))
+                .when(strong, |d| d.bg(rgb(p.button)))
+                .font_family(theme::FONT_TITLE)
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_size(px(14.))
+                .text_color(rgb(if strong { p.button_text } else { p.text }))
+                .cursor_pointer()
+                .hover(|s| s.opacity(0.85))
+                .child(label)
+        };
+        Some(
+            div()
+                .absolute()
+                .bottom(px(24.))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .px(px(30.))
+                        .py(px(22.))
+                        .rounded(px(20.))
+                        .bg(rgb(p.card))
+                        .shadow_md()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(div().font_family(theme::FONT_TITLE).font_weight(gpui::FontWeight::SEMIBOLD).text_size(px(17.)).text_color(rgb(p.text)).child(format!("{name} is empty")))
+                        .child(div().font_family(theme::FONT_UI).text_size(px(14.)).text_color(rgb(p.muted)).child("Add a project here, or move a desk from another floor."))
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(10.))
+                                .mt(px(6.))
+                                .child(button("empty-add", "Add project", true).on_click(cx.listener(|_, _, _, cx| cx.emit(OfficeEvent::Add))))
+                                .child(button("empty-move", "Move a desk", false).on_click(cx.listener(|_, _, _, cx| cx.emit(OfficeEvent::Floors)))),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
 
     fn image(&mut self, key: ImageKey, cx: &mut Context<Self>) -> Option<Arc<crate::assets::Loaded>> {
@@ -364,13 +397,14 @@ impl OfficeView {
     fn scene(&mut self, t: f32, now: Instant, cx: &mut Context<Self>) -> Scene {
         let hq = self.hq.read(cx);
         let reduced = hq.config.motion == Motion::Reduced;
-        let cap = hq.office.settings.desks_per_floor.max(1) as usize;
+        let life = hq.config.life && !reduced;
+        let cap = codes_hq_model::office::MAX_DESKS_PER_FLOOR;
         let n = hq.office.desks.len();
         let selected = hq.selected.filter(|s| *s < n);
         let active = hq.active;
         let floor = hq.floor.min(hq.floor_count() - 1);
-        let first = floor * cap;
         let here: Vec<usize> = hq.floor_desks(floor).collect();
+        let first = hq.floor_desks(floor).start;
         let room = Room::new(here.len(), floor);
         let default_avatar = hq.office.settings.avatar;
         let is_pixel = hq.is_pixel();
@@ -403,13 +437,22 @@ impl OfficeView {
             .collect();
         if is_pixel {
             let (w, h) = self.view.get();
-            let layout = pixel::layout(desks.len(), columns, w.max(1.), h.max(1.), self.scale_factor);
-            let p = self.pixel_scene(&desks, layout, pixel::Frame { selected, active, reduced, t, now }, cx);
+            // With office life on, the room keeps one more cell free: the lounge (E9).
+            let layout = pixel::layout(desks.len() + life as usize, columns, w.max(1.), h.max(1.), self.scale_factor);
+            let lounge = (life && desks.len() + 1 < (layout.cols * layout.rows) as usize).then_some(desks.len());
+            let ground = life::Floor::Px { cols: layout.cols, lounge, desks: life::desk_ids(&desks, |i| i) };
+            self.update_life(&desks, &ground, life, t);
+            let p = self.pixel_scene(&desks, layout, &ground, pixel::Frame { selected, active, reduced, t, now }, cx);
             self.arrived.retain(|id, _| desks.iter().any(|d| d.seats.iter().any(|s| s.id == *id)));
             self.framing = None;
             return Scene { items: p.items, hits: p.hits, room, zoom_cell: None, reduced, pixel: Some(p.layout) };
         }
         let _ = cap;
+        let free = (desks.len() + 1 < (room.cols * room.rows) as usize).then(|| cell(desks.len(), room.cols));
+        let ground = life::Floor::Iso { room, free, desks: life::desk_ids(&desks, |i| cell(i, room.cols)) };
+        self.update_life(&desks, &ground, life, t);
+        // What a walker may pass behind, per desk: drawn again over it (life.rs).
+        let mut occluders = life::Occluders::new();
         let zoom_cell = (self.zoomed && selected.is_some_and(|s| s >= first && s < first + cap))
             .then(|| cell(selected.unwrap() - first, room.cols));
 
@@ -507,8 +550,9 @@ impl OfficeView {
             }
             hits.push(Hit { kind: HitKind::Desk(d.index), shape: Shape::Quad(r) });
         }
-        // A free cell gets the dashed "add project" tile (SPEC §10).
-        if n > 0 && here.len() < cap && here.len() + 1 < (room.cols * room.rows) as usize {
+        // A free cell gets the dashed "add project" tile (SPEC §10), unless
+        // office life uses it for chats (E9; Add project is in the header).
+        if n > 0 && !life && here.len() < cap && here.len() + 1 < (room.cols * room.rows) as usize {
             let o = desk_origin(cell(here.len(), room.cols));
             let shape = [at(o.0 + 0.3, o.1 + 0.3, 0.), at(o.0 + 2.55, o.1 + 0.3, 0.), at(o.0 + 2.55, o.1 + 2.55, 0.), at(o.0 + 0.3, o.1 + 2.55, 0.)];
             let centre = at(o.0 + 1.425, o.1 + 1.425, 0.);
@@ -523,16 +567,20 @@ impl OfficeView {
                 tints: vec![("desk_chair_tint", d.accent), ("desk_screen_tint", theme::state_screen(d.state))],
             };
             if let Some(l) = self.image(key, cx) {
-                items.push(Item::Image { img: l.image.clone(), frame: 0, x: o.0 - 140., y: o.1 - 70., w: 290., h: 240. });
+                let tile = Item::Image { img: l.image.clone(), frame: 0, x: o.0 - 140., y: o.1 - 70., w: 290., h: 240. };
+                occluders.entry(i).or_default().push(tile.clone());
+                items.push(tile);
             }
         }
 
         // Night: the pendant lamps, under every agent so they never hide a face.
         if pal.night {
-            for &(_, c) in &order {
+            for &(i, c) in &order {
                 let (sx, sy) = lamp_spot(desk_origin(c));
                 let (x, y) = at(sx, sy, PENDANT_Z);
-                items.push(Item::Pendant { x, y, top: at(sx, sy, PENDANT_Z + 1.6).1, floor: at(sx, sy, 0.).1 });
+                let lamp = Item::Pendant { x, y, top: at(sx, sy, PENDANT_Z + 1.6).1, floor: at(sx, sy, 0.).1 };
+                occluders.entry(i).or_default().push(lamp.clone());
+                items.push(lamp);
             }
         }
 
@@ -542,7 +590,12 @@ impl OfficeView {
             let d = &desks[i];
             let foot = agent_foot(desk_origin(c));
             let two = d.seats.len() > 1;
+            let pose = self.away(d, t);
             for (m, seat) in d.seats.iter().enumerate() {
+                // Away: drawn later, where it is (life.rs).
+                if pose.is_some() {
+                    continue;
+                }
                 // The agent's box: 100 wide (94 for two), feet at the sprite's (100, 240).
                 let (bx, by, size) = if two {
                     let (x, y) = [(-88., -112.), (20., -58.)][m];
@@ -561,9 +614,11 @@ impl OfficeView {
                 };
                 let accent = if m == 0 { d.accent } else { theme::partner_accent(d.accent) };
                 let name = format!("{}_{}_{}", seat.avatar, seat.outfit, theme::state_mood(seat.state));
-                if let Some(l) = self.image(ImageKey::Sheet { name, accent }, cx) {
+                if let Some(l) = self.image(ImageKey::Sheet { name, accent, lying: false }, cx) {
                     let frame = if reduced { 0 } else { (t * l.fps) as usize % l.frames.max(1) };
-                    items.push(Item::Image { img: l.image.clone(), frame, x: sx, y: sy + drop, w: 200. * s, h: 250. * s });
+                    let me = Item::Image { img: l.image.clone(), frame, x: sx, y: sy + drop, w: 200. * s, h: 250. * s };
+                    occluders.entry(i).or_default().push(me.clone());
+                    items.push(me);
                 }
                 let kind = if two { HitKind::Agent(d.index, m) } else { HitKind::Desk(d.index) };
                 hits.push(Hit { kind, shape: Shape::Rect(bx, by, size, size * 1.08) });
@@ -599,15 +654,18 @@ impl OfficeView {
             let dots = if on { d.seats.iter().map(|s| theme::state_dot(s.state)).collect() } else { vec![theme::state_dot(State::NoSession)] };
             let (lx, ly) = if two { (foot.0 + 5., foot.1 + 46.) } else { (foot.0, foot.1 + 1.) };
             // Roughly the painted label: 13-unit text, 8-unit dots (paint.rs).
-            let est = 36. + 7.3 * d.name.chars().count().min(22) as f32;
+            let (name, sub) = life::tag(d, pose);
+            let chars = name.chars().count().min(22) + sub.map_or(0, |s| s.len() + 1);
+            let est = 36. + 7.3 * chars as f32;
             hits.push(Hit { kind: HitKind::Desk(d.index), shape: Shape::Rect(lx - est / 2., ly, est, 25.) });
-            overlays.insert(0, Item::Label { cx: lx, top: ly, text: d.name.clone(), bg, fg, dots, struck: d.missing, lamp: d.lamp });
+            overlays.insert(0, Item::Label { cx: lx, top: ly, text: name, sub, bg, fg, dots, struck: d.missing, lamp: d.lamp });
             // A missing folder's only action is Remove desk (SPEC §13).
             if !on && !d.missing {
                 overlays.push(Item::Plus { cx: foot.0, cy: foot.1 - 50. });
                 hits.push(Hit { kind: HitKind::Quick(d.index), shape: Shape::Circle(foot.0, foot.1 - 50., 26.) });
             }
         }
+        self.away_3d(&desks, &order, &ground, &occluders, t, &mut items, &mut hits, cx);
         // Labels first, then + buttons and bubbles on top of everything.
         overlays.sort_by_key(|i| !matches!(i, Item::Label { .. }));
         items.extend(overlays);
@@ -665,8 +723,12 @@ impl Render for OfficeView {
             && selected != self.scrolled_to
         {
             self.scrolled_to = selected;
-            if let Some(d) = selected {
-                let (_, top) = pixel::cell_origin(d, l.cols);
+            let start = {
+                let hq = self.hq.read(cx);
+                hq.floor_desks(hq.floor.min(hq.floor_count() - 1))
+            };
+            if let Some(d) = selected.filter(|d| start.contains(d)) {
+                let (_, top) = pixel::cell_origin(d - start.start, l.cols);
                 let (_, h) = self.view.get();
                 let (y0, y1) = ((top - pixel::ROWS_TOP) * l.s, (top + pixel::CELL_H + 4.) * l.s);
                 let s = self.scroll.get();
@@ -690,11 +752,25 @@ impl Render for OfficeView {
         let zoomed = self.zoomed;
         let hovered = self.hovered.is_some();
         let any_desk = !self.hq.read(cx).office.desks.is_empty() && pixel.is_none();
-        let floors = if pixel.is_some() { None } else { self.floor_list(cx) };
+        // No floors on the very first screen (SPEC §3): nothing to group yet.
+        let has_desks = !self.hq.read(cx).office.desks.is_empty();
+        // 3D: over the room's empty corner. Pixel art fills the width, so the
+        // building stands above the room instead, where the tabs were.
+        let floors = (pixel.is_none() && has_desks).then(|| self.building(false, cx));
+        let tower = (pixel.is_some() && has_desks).then(|| self.building(true, cx));
+        let empty = self.empty_floor(cx);
         let (view, scroll) = (self.view.clone(), self.scroll.clone());
 
         div()
             .size_full()
+            .relative()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .children(tower.map(|b| div().flex_none().relative().px(px(20.)).pt(px(4.)).pb(px(6.)).flex().child(b)))
+            .child(div()
+            .flex_1()
+            .min_h_0()
             .relative()
             .overflow_hidden()
             .cursor(if hovered { CursorStyle::PointingHand } else { CursorStyle::Arrow })
@@ -745,6 +821,7 @@ impl Render for OfficeView {
                 .size_full(),
             )
             .children(floors)
+            .children(empty)
             .when(any_desk, |d| d.child(
                 div()
                     .absolute()
@@ -755,7 +832,7 @@ impl Render for OfficeView {
                     .gap_2()
                     .child(round_button("zoom-desk", paint::Icon::ZoomIn, zoomed, cx.listener(|this, _, _, cx| this.set_zoom(true, cx))))
                     .child(round_button("zoom-all", paint::Icon::Fit, !zoomed, cx.listener(|this, _, _, cx| this.set_zoom(false, cx)))),
-            ))
+            )))
     }
 }
 

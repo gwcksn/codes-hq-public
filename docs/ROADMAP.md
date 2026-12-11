@@ -63,6 +63,7 @@ Prove the risky parts before building anything nice. Throwaway code is fine; the
 ## M7: pixel office, avatars and settings
 - [x] The pixel renderer with sharp scaling, columns and scrolling.
 - [x] Settings, Change avatar, Use for everyone.
+  - Notes (2026-12-11, D33): Settings is now a page on the office side instead of a modal, sized like the office header; the terminal stays in view. The room's clock stops while Settings or Floors covers it.
 - [x] **Done when:** switching style in the middle of a task changes nothing in the terminal, and all 13 previews match.
 - Notes: checked on Hyprland (Gilang: "done. all good"): switching 3D ↔ pixel while an agent worked left the terminal untouched; Settings, Change avatar and the pixel room compared with previews 05, 07–09 and 11. Pixel art is enlarged by a whole number of device pixels on a background thread (`assets::PixelRoom/PixelSheet/PixelTile`); the room background is one cached picture. The add tile's "Add project" words are drawn by GPUI, as in the prototype (the reference script has the bare tile). Images are cached per scale and never dropped; fine for now, revisit in M8 if memory grows.
 
@@ -72,6 +73,7 @@ Prove the risky parts before building anything nice. Throwaway code is fine; the
 - [x] A release build, an icon of our own, a `.desktop` file and `just install`.
 - [ ] **Done when:** it has been Gilang's main way to run agents for a week.
 - Notes: first frame after 94–118 ms (`CODES_HQ_TIMING=1`). With 12 desks in 3D the app uses about 5% of a core; on a workspace that isn't shown it used 0 CPU ticks in 10 s (GPUI's window visibility, from Wayland's `suspended` state, stops the office clock). The clock runs at 15 fps in 3D and 6 fps in pixel. "Key press to screen under 30 ms with 4 agents printing" was not measured with a tool; it felt instant on Hyprland. Shortcuts are D17. `just install` puts the app and hook in `~/.local/bin`, assets in `~/.local/share/codes-hq/assets` (or `CODES_HQ_ASSETS`), plus the icon and `codes-hq.desktop`; `just uninstall` removes them and nothing else. The week of daily use starts when Gilang installs it.
+
 
 ## Later: enhancements Gilang asked for
 - [x] Make the terminal panel look like herdr desktop (D18): herdr's colours, panes, tabs and status bar; Lilex 12 and IBM Plex Sans everywhere, at the terminal side's sizes.

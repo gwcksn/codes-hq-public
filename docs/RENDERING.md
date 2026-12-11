@@ -18,6 +18,7 @@ Every colour that changes with the look is in `theme::Palette` (`EVENING`, `NIGH
 - **3D room:** floor, walls, trim and slabs come from the palette. Rugs are the state colour mixed toward the floor by `rug_dim` (0.18 Evening, 0.55 Night). The `window` tile's glass, frame and shine are swapped to the sky's colours when loaded (`ImageKey::Window`); at night some glass pixels become 2×2 stars.
 - **Pendant lamps (Night, 3D):** one per desk over room point (origin + 1.7, origin + 1.0), shade at z 3.5 with its cord 1.6 higher. On the rug: three warm ellipses (r 1.45 / 1.1 / 0.75, alpha 0.10–0.14, `LAMP_LIGHT`), drawn after the rug. The shade, glow, bulb and a faint cone of light are drawn after the desks and **before every agent**, so a lamp never hides a face or bubble.
 - **Pixel room:** wall bands and floor checks come from the palette (`ImageKey::PixelRoom { night }`), and the window art's sky and city blues are recoloured (stars scattered in at night; lit windows stay yellow). At night each desk gets three warm rectangles on its rug and a pixel pendant (1-px cord, 7×2 shade, rim and bulb) at (cell + 46, cell + 4), under the agents and bubbles.
+- **The floors building (D34):** walls 196 px wide, storeys 30 px with a 2 px slab between, a 6 px roof 8 px wider with a 22 px gear, a 14 px lobby with a 10 px door, a 4 px ground. 3D uses `wall_back`, `trim` and `trim_line` (the open storey is `trim`, with a 3 px `SELECTED` bar), IBM Plex Sans 600 at 12. Pixel uses `px_wall`, `px_wall_light` and `px_skirting`, 3 px sides, square corners, Jersey 10 at 18. Windows are 5×7, `LAMP_LIGHT` when lit.
 
 ## Tinting
 
@@ -109,8 +110,26 @@ Text is drawn by GPUI, never baked into pictures. In 3D it scales with the room:
 - Working: `{ }`, `>_` and `+1` float up 52 px and fade, one second apart, 3 s each.
 - If the user prefers reduced motion, show the first frame and no floating symbols. Add a switch in `config.toml` (`motion = "reduced"`), because Hyprland has no such setting.
 
+## Office life (D32)
+
+Idle agents (one agent at the desk, folder present) leave after 20–60 s and stay 30–90 s. `model::life` decides who goes where and keeps time; `office/life.rs` draws. Away agents are drawn after all seated ones, back to front by their own depth; the hit area follows them; the desk label stays and adds the activity in a lighter weight ("kite **Coffee**"; pixel keeps one style).
+
+| Activity | Spots | 3D (room points) | Pixel (art pixels, box top-left) |
+|---|---|---|---|
+| Coffee | 2 | (2.15, 1.25), (2.15, 2.05) | (28, 22), (46, 22) |
+| Nap | 1 | the sofa, (1.16, 2.66) | lying box at (8, 64) |
+| Water | 2 | beside the plants: (nx−0.45, 1.9), (1.9, ny−0.45) | none |
+| Chat | 2 (a pair) | the free cell's front corner, facing: (+1.6, +2.9), (+2.8, +1.7) | lounge (+4, +4), (+38, +4) |
+| Game | 2 | the free cell, back: (+0.9, +1.0), (+2.1, +1.0) | lounge, the chat's spots |
+
+**Free cell.** In 3D, Chat and Game need a free cell; while life is on it has no dashed add tile (Add project is in the header). Pixel keeps one more cell than the desks need (the lounge), which holds a chat or a game, not both.
+
+**Walking.** Agents walk the lanes between desk floors, never across a desk. 3D lanes: `k·P + 0.225` in x and y (rugs cover origin + 0.1…2.75). Pixel lanes: feet at `37 + 50k + 1` (the gap under a row) and on the column lines `72k`. A route steps out to the row lane in front of the desk, follows it to an inner column lane, follows that to the lane the spot is entered from (Coffee from column lane 1, Nap from row lane 1, Water from the wall lanes, Chat and Game from the row lane in front of the free cell), then steps in. Speed 3 room units/s (3D) or 65 art px/s (pixel), at least 1 s a trip; going back takes 0.7 of the way walked. A walker passing behind a desk gets that desk tile, its lamp and its seated agents drawn again over it.
+
+**Pictures.** The `rest` mood is idle without the mug (closed eyes, hands empty). Walking out, napping, watering and gaming use `rest`; Coffee and Chat use `idle` (with the mug) once they have got there, and keep it on the way back. The nap turns `rest` 60° clockwise (3D, on a 330 × 330 canvas; `ImageKey::Sheet { lying }`) or 90° (pixel). Props are tiny bitmaps in `office/life.rs` (can, console; its screen flips colour every 0.4 s). The sleeper gets "z z z" in the text colour (20 / 15 / 11, floating 8 and fading over 2.4 s); each chatter a white pill with three dots, the two taking turns over 2.6 s.
+
 ## Adding an avatar
 
-1. Draw it in `design/prototype/project/Agent.dc.html` and `PixelAgent.dc.html`: four moods, both accounts, original design.
+1. Draw it in `design/prototype/project/Agent.dc.html` and `PixelAgent.dc.html`: four moods plus `rest` (idle without the mug, for office life), both accounts, original design.
 2. Run `python3 tools/export_sprites.py <name>`.
 3. Add it to the avatar list in `crates/model`.

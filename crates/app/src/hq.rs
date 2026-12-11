@@ -60,6 +60,18 @@ pub enum Run {
     Stopped(Option<i32>),
 }
 
+/// What the right side shows for the selected desk (D28).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DeskView {
+    /// The agent and terminal panes.
+    #[default]
+    Panes,
+    /// Changes (E1).
+    Changes,
+    /// Files (E2).
+    Files,
+}
+
 /// The desk lamp: green while a command runs, red once one stopped.
 pub const LAMP_RUNNING: u32 = 0x3DDC84;
 pub const LAMP_STOPPED: u32 = 0xFF5A5F;
@@ -106,6 +118,18 @@ pub struct Hq {
     pub term_in: Option<String>,
     /// Whether a desk folder is a git repository (`None` while checking).
     pub git: HashMap<PathBuf, bool>,
+    /// Panes, Changes or Files (D28).
+    pub view: DeskView,
+    /// The last read changes of a folder (E1), by folder.
+    pub snaps: HashMap<PathBuf, crate::git::Snapshot>,
+    /// What git is doing in a folder: "Committing…", "Pushing…".
+    pub git_busy: HashMap<PathBuf, &'static str>,
+    /// Folders whose status is being read.
+    git_reading: HashSet<PathBuf>,
+    /// The window can be seen: only then is git status polled.
+    pub window_shown: bool,
+    /// Commit messages being written, by folder (E1).
+    pub drafts: HashMap<PathBuf, String>,
     /// Folders whose agent is being started (by folder: desk numbers
     /// shift when a desk is removed).
     pub starting: Vec<PathBuf>,
@@ -147,12 +171,9 @@ pub struct Waiting {
 }
 
 impl Hq {
-    /// Desks on one floor. The pixel room has no floors: it grows downward.
-    pub fn per_floor(&self) -> usize {
-        match self.office.settings.style {
-            Style::Pixel => 10_000,
-            Style::ThreeD => self.office.settings.desks_per_floor.max(1) as usize,
-        }
+    /// The floor a desk is on (D31).
+    pub fn floor_of(&self, desk: usize) -> usize {
+        self.office.desks.get(desk).map_or(0, |d| d.floor)
     }
 
     pub fn is_pixel(&self) -> bool {
@@ -163,7 +184,6 @@ impl Hq {
 
     pub fn set_style(&mut self, style: Style, cx: &mut Context<Self>) {
         self.office.settings.style = style;
-        self.floor = self.selected.map_or(0, |d| d / self.per_floor());
         self.save();
         cx.notify();
     }
@@ -225,13 +245,6 @@ impl Hq {
         cx.notify();
     }
 
-    pub fn set_desks_per_floor(&mut self, n: u8, cx: &mut Context<Self>) {
-        self.office.settings.desks_per_floor = n;
-        self.floor = self.selected.map_or(0, |d| d / self.per_floor());
-        self.save();
-        cx.notify();
-    }
-
     pub fn set_sounds(&mut self, on: bool, cx: &mut Context<Self>) {
         self.office.settings.sounds = on;
         self.save();
@@ -281,7 +294,7 @@ impl Hq {
     }
 
     pub fn floor_count(&self) -> usize {
-        self.office.desks.len().div_ceil(self.per_floor()).max(1)
+        self.office.floors.len().max(1)
     }
 
     /// Shows a floor without changing the selection.
@@ -295,8 +308,71 @@ impl Hq {
 
     /// The desks on a floor.
     pub fn floor_desks(&self, floor: usize) -> std::ops::Range<usize> {
-        let first = floor * self.per_floor();
-        first.min(self.office.desks.len())..(first + self.per_floor()).min(self.office.desks.len())
+        self.office.floor_range(floor)
+    }
+
+    // Floors (D31, SPEC §10a). Each change is saved at once and never
+    // touches a session. Desks move in `office.desks` when floors change,
+    // so the selection is kept by folder.
+
+    /// Runs a change to the office's floors, keeping the selected desk.
+    fn floors_change(&mut self, change: impl FnOnce(&mut Office) -> bool, cx: &mut Context<Self>) -> bool {
+        let path = self.selected.and_then(|d| self.office.desks.get(d)).map(|d| d.path.clone());
+        let done = change(&mut self.office);
+        self.selected = path.and_then(|p| self.office.desk_index(&p)).or(self.selected.filter(|s| *s < self.office.desks.len()));
+        self.floor = self.floor.min(self.floor_count() - 1);
+        if done {
+            self.save();
+        }
+        cx.notify();
+        done
+    }
+
+    pub fn add_floor(&mut self, name: &str, cx: &mut Context<Self>) -> usize {
+        let mut at = 0;
+        self.floors_change(|o| {
+            at = o.add_floor(name);
+            true
+        }, cx);
+        at
+    }
+
+    pub fn rename_floor(&mut self, floor: usize, name: &str, cx: &mut Context<Self>) {
+        self.floors_change(|o| {
+            o.rename_floor(floor, name);
+            true
+        }, cx);
+    }
+
+    /// Up or down in the list; the floor on screen goes with it.
+    pub fn move_floor(&mut self, floor: usize, up: bool, cx: &mut Context<Self>) {
+        let other = if up { floor.checked_sub(1) } else { Some(floor + 1) };
+        let shown = self.floor;
+        if self.floors_change(|o| {
+            o.move_floor(floor, up);
+            true
+        }, cx)
+            && let Some(o) = other.filter(|o| *o < self.floor_count())
+        {
+            self.floor = if shown == floor { o } else if shown == o { floor } else { shown };
+        }
+    }
+
+    /// Removes a floor, its desks going to `to`. False if it can't.
+    pub fn remove_floor(&mut self, floor: usize, to: usize, cx: &mut Context<Self>) -> bool {
+        let ok = self.floors_change(|o| o.remove_floor(floor, to), cx);
+        if ok {
+            self.floor = self.selected.map_or(self.floor.min(self.floor_count() - 1), |d| self.floor_of(d));
+        }
+        ok
+    }
+
+    /// Moves a desk to another floor and shows that floor.
+    pub fn move_desk(&mut self, desk: usize, to: usize, cx: &mut Context<Self>) {
+        let path = self.office.desks.get(desk).map(|d| d.path.clone());
+        if self.floors_change(|o| o.move_desk(desk, to).is_some(), cx) && path.is_some_and(|p| self.selected.and_then(|s| self.office.desks.get(s)).is_some_and(|d| d.path == p)) {
+            self.floor = to;
+        }
     }
 
     /// The next agent in `state` after the open one, by desk then seat,
@@ -390,6 +466,12 @@ impl Hq {
             adding_term: false,
             term_in: None,
             git: HashMap::new(),
+            view: DeskView::Panes,
+            snaps: HashMap::new(),
+            git_busy: HashMap::new(),
+            git_reading: HashSet::new(),
+            window_shown: true,
+            drafts: HashMap::new(),
             starting: Vec::new(),
             missing: HashSet::new(),
             notice: None,
@@ -399,7 +481,7 @@ impl Hq {
             _watcher: None,
             _tasks: Vec::new(),
         };
-        hq.floor = hq.selected.map_or(0, |d| d / hq.per_floor());
+        hq.floor = hq.selected.map_or(0, |d| hq.floor_of(d));
         hq.watch_omarchy(cx);
         hq.save();
         if !demo {
@@ -413,7 +495,162 @@ impl Hq {
         if !demo {
             hq.watch_folders(cx);
         }
+        hq.watch_git(cx);
         hq
+    }
+
+    /// Reads the open desk's changes every 3 s while its tabs are on screen
+    /// and the window can be seen (ARCHITECTURE "Changes and Files").
+    fn watch_git(&mut self, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
+                let alive = this.update(cx, |hq, cx| {
+                    let tabs = hq.selected.and_then(|d| hq.office.desks.get(d)).is_some_and(|d| !d.agents.is_empty() || !d.terminals.is_empty());
+                    if hq.window_shown && tabs {
+                        hq.refresh_git(cx);
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        });
+        self._tasks.push(task);
+    }
+
+    /// The folder Changes and Files show: the open agent's own copy, or the
+    /// desk folder. `true` when it is the desk folder, whose agents' copies
+    /// are left out of the lists.
+    pub fn work_folder(&self) -> Option<(PathBuf, bool)> {
+        let desk = self.selected?;
+        let d = self.office.desks.get(desk)?;
+        Some(match self.desk_agent(desk).and_then(|a| a.worktree.as_deref()) {
+            Some(w) => (agents::worktree_dir(&d.path, w), false),
+            None => (d.path.clone(), true),
+        })
+    }
+
+    /// The account that works at the open desk, for Generate message: the
+    /// open agent's, or the first one in the config.
+    pub fn work_account(&self) -> Option<codes_hq_model::Account> {
+        let name = self.selected.and_then(|d| self.desk_agent(d)).map(|a| a.account.clone());
+        name.and_then(|n| self.config.accounts.get(&n).cloned()).or_else(|| self.config.accounts.values().next().cloned())
+    }
+
+    /// Finds out in the background whether a folder is a git repository.
+    pub fn check_git(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        if self.git.contains_key(&folder) {
+            return;
+        }
+        let f = folder.clone();
+        cx.spawn(async move |this, cx| {
+            let is_git = cx.background_executor().spawn(async move { agents::is_git_repo(&f) }).await;
+            let _ = this.update(cx, |hq, cx| {
+                hq.git.insert(folder, is_git);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Opens Panes, Changes or Files for the selected desk (D28). Leaving
+    /// the panes counts as having looked at them (SPEC §6).
+    pub fn show_view(&mut self, view: DeskView, cx: &mut Context<Self>) {
+        let before = self.shown();
+        self.view = view;
+        self.adding_agent = false;
+        self.adding_term = false;
+        self.left(before);
+        if view != DeskView::Panes {
+            self.refresh_git(cx);
+        }
+        cx.notify();
+    }
+
+    /// Reads the open folder's changes again, in the background.
+    pub fn refresh_git(&mut self, cx: &mut Context<Self>) {
+        let Some((folder, hide)) = self.work_folder() else { return };
+        self.check_git(folder.clone(), cx);
+        if self.git.get(&folder) == Some(&false) || !self.git_reading.insert(folder.clone()) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let f = folder.clone();
+            let snap = cx.background_executor().spawn(async move { crate::git::snapshot(&f, hide) }).await;
+            let _ = this.update(cx, |hq, cx| {
+                hq.git_reading.remove(&folder);
+                if let Ok(snap) = snap {
+                    hq.snaps.insert(folder, snap);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Generate message (E1): the desk's account writes one from the staged
+    /// diff, in the background. It fills the draft and never commits.
+    pub fn generate_message(&mut self, cx: &mut Context<Self>) {
+        let Some((folder, _)) = self.work_folder() else { return };
+        let Some(account) = self.work_account() else {
+            self.notice = Some("No account in config.toml to write the message".into());
+            return cx.notify();
+        };
+        if self.git_busy.contains_key(&folder) {
+            return;
+        }
+        self.git_busy.insert(folder.clone(), "Writing…");
+        self.notice = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let f = folder.clone();
+            let result = cx.background_executor().spawn(async move { crate::git::generate_message(&f, &account) }).await;
+            let _ = this.update(cx, |hq, cx| {
+                hq.git_busy.remove(&folder);
+                match result {
+                    Ok(msg) => {
+                        hq.drafts.insert(folder, msg);
+                    }
+                    Err(e) => hq.notice = Some(e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Runs a git action on the open folder in the background, then reads
+    /// the changes again. A failure goes to the notice bar.
+    pub fn git_do(
+        &mut self,
+        busy: &'static str,
+        action: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
+        done: impl FnOnce(&mut Hq, bool, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((folder, _)) = self.work_folder() else { return };
+        if self.git_busy.contains_key(&folder) {
+            return;
+        }
+        self.git_busy.insert(folder.clone(), busy);
+        self.notice = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let f = folder.clone();
+            let result = cx.background_executor().spawn(async move { action(&f) }).await;
+            let _ = this.update(cx, |hq, cx| {
+                hq.git_busy.remove(&folder);
+                let ok = result.is_ok();
+                if let Err(e) = result {
+                    hq.notice = Some(e);
+                }
+                done(hq, ok, cx);
+                hq.refresh_git(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Checks every few seconds which desk folders still exist.
@@ -451,18 +688,23 @@ impl Hq {
         self.office.desks.get(desk).is_some_and(|d| self.starting.contains(&d.path))
     }
 
-    /// Gives each folder a desk and selects the first new one (SPEC §4).
-    pub fn add_desks(&mut self, folders: Vec<PathBuf>, cx: &mut Context<Self>) {
-        let before = self.office.desks.len();
-        let mut first = None;
+    /// Gives each folder a desk on `floor` (the next with room when it is
+    /// full, D31) and selects the first new one (SPEC §4).
+    pub fn add_desks(&mut self, folders: Vec<PathBuf>, floor: usize, cx: &mut Context<Self>) {
+        let mut first: Option<PathBuf> = None;
+        let selected = self.selected.and_then(|d| self.office.desks.get(d)).map(|d| d.path.clone());
         for f in folders {
-            let i = self.office.add_desk(f);
-            if i >= before && first.is_none() {
-                first = Some(i);
+            let new = self.office.desk_index(&f).is_none();
+            self.office.add_desk_to(f.clone(), floor);
+            if new && first.is_none() {
+                first = Some(f);
             }
         }
+        // Inserting on an earlier floor moves the desks after it.
+        self.selected = selected.and_then(|p| self.office.desk_index(&p)).or(self.selected);
         self.save();
-        if let Some(i) = first {
+        if let Some(i) = first.and_then(|p| self.office.desk_index(&p)) {
+            self.selected = None;
             self.select(i, cx);
         }
         cx.notify();
@@ -734,6 +976,12 @@ impl Hq {
         agents.get(m).or(agents.first())
     }
 
+    /// Changes or Files is open instead of the panes. Only a desk with tabs
+    /// has them (D28).
+    pub fn on_work(&self) -> bool {
+        self.view != DeskView::Panes && self.selected.and_then(|d| self.office.desks.get(d)).is_some_and(|d| !d.agents.is_empty() || !d.terminals.is_empty())
+    }
+
     /// The open terminal tab of the selected desk.
     pub fn desk_term(&self) -> Option<&TermSlot> {
         let ts = &self.office.desks.get(self.selected?)?.terminals;
@@ -745,7 +993,7 @@ impl Hq {
     pub fn shown(&self) -> Vec<String> {
         let Some(desk) = self.selected else { return vec![] };
         let Some(d) = self.office.desks.get(desk) else { return vec![] };
-        if self.adding_agent || self.adding_term {
+        if self.adding_agent || self.adding_term || self.on_work() {
             return vec![];
         }
         let agent = self.desk_agent(desk).map(|a| a.id.clone());
@@ -765,7 +1013,7 @@ impl Hq {
 
     /// The pane that gets the keys and the blue edge.
     pub fn current(&self) -> Option<String> {
-        if self.adding_agent || self.adding_term {
+        if self.adding_agent || self.adding_term || self.on_work() {
             return None;
         }
         let no_agent = self.office.desks.get(self.selected?).is_some_and(|d| d.agents.is_empty());
@@ -839,8 +1087,9 @@ impl Hq {
     pub fn select_agent(&mut self, desk: usize, m: usize, cx: &mut Context<Self>) {
         self.select(desk, cx);
         let n = self.office.desks.get(desk).map_or(0, |d| d.agents.len());
-        if m < n && (self.active != m || self.adding_agent || self.adding_term || self.on_term) {
+        if m < n && (self.active != m || self.adding_agent || self.adding_term || self.on_term || self.view != DeskView::Panes) {
             let before = self.shown();
+            self.view = DeskView::Panes;
             self.active = m;
             self.adding_agent = false;
             self.adding_term = false;
@@ -856,6 +1105,7 @@ impl Hq {
         let n = self.office.desks.get(desk).map_or(0, |d| d.terminals.len());
         if t < n {
             let before = self.shown();
+            self.view = DeskView::Panes;
             self.term = t;
             self.on_term = true;
             self.adding_agent = false;
@@ -877,6 +1127,7 @@ impl Hq {
 
     pub fn toggle_see_both(&mut self, cx: &mut Context<Self>) {
         let before = self.shown();
+        self.view = DeskView::Panes;
         self.see_both = !self.see_both;
         self.split = false;
         self.on_term = false;
@@ -889,6 +1140,7 @@ impl Hq {
     /// The open agent and a terminal side by side.
     pub fn toggle_split(&mut self, cx: &mut Context<Self>) {
         let before = self.shown();
+        self.view = DeskView::Panes;
         self.split = !self.split;
         self.see_both = false;
         self.adding_agent = false;
@@ -907,6 +1159,7 @@ impl Hq {
     /// "New terminal": where it runs and what.
     pub fn toggle_adding_term(&mut self, cx: &mut Context<Self>) {
         let before = self.shown();
+        self.view = DeskView::Panes;
         self.adding_term = !self.adding_term;
         self.adding_agent = false;
         self.term_in = None;
@@ -937,22 +1190,14 @@ impl Hq {
     /// Add agent: shows "Who should join …?", and checks for git first.
     pub fn toggle_adding(&mut self, cx: &mut Context<Self>) {
         let before = self.shown_ids();
+        self.view = DeskView::Panes;
         self.adding_agent = !self.adding_agent;
         self.adding_term = false;
         self.left(before);
         if self.adding_agent
             && let Some(folder) = self.selected.and_then(|d| self.office.desks.get(d)).map(|d| d.path.clone())
-            && !self.git.contains_key(&folder)
         {
-            let f = folder.clone();
-            cx.spawn(async move |this, cx| {
-                let is_git = cx.background_executor().spawn(async move { agents::is_git_repo(&f) }).await;
-                let _ = this.update(cx, |hq, cx| {
-                    hq.git.insert(folder, is_git);
-                    cx.notify();
-                });
-            })
-            .detach();
+            self.check_git(folder, cx);
         }
         cx.notify();
     }
@@ -989,8 +1234,10 @@ impl Hq {
         self.term = 0;
         self.split = false;
         self.adding_term = false;
-        self.floor = desk / self.per_floor();
+        self.view = DeskView::Panes;
+        self.floor = self.floor_of(desk);
         self.notice = None;
+        self.refresh_git(cx);
         cx.notify();
     }
 
@@ -1202,12 +1449,12 @@ impl Hq {
 
     /// The idle animation for the header face, loaded in the background.
     pub fn face(&mut self, avatar: &str, account: &str, mood: &str, accent: u32, cx: &mut Context<Self>) -> Option<Arc<Loaded>> {
-        self.sprite(ImageKey::Sheet { name: format!("{avatar}_{account}_{mood}"), accent }, cx)
+        self.sprite(ImageKey::Sheet { name: format!("{avatar}_{account}_{mood}"), accent, lying: false }, cx)
     }
 
     /// A pixel character enlarged `n` times (for the panels in pixel style).
     pub fn face_px(&mut self, avatar: &str, account: &str, mood: &str, accent: u32, n: u32, cx: &mut Context<Self>) -> Option<Arc<Loaded>> {
-        self.sprite(ImageKey::PixelSheet { name: format!("{avatar}_{account}_{mood}"), accent, n }, cx)
+        self.sprite(ImageKey::PixelSheet { name: format!("{avatar}_{account}_{mood}"), accent, n, lying: false }, cx)
     }
 
     fn sprite(&mut self, key: ImageKey, cx: &mut Context<Self>) -> Option<Arc<Loaded>> {

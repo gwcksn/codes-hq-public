@@ -28,6 +28,8 @@ pub struct AddProjects {
     focus: FocusHandle,
     /// The Browse… picker failed (no portal, …).
     browse_error: Option<String>,
+    /// The floor the new desks go on (D31): the open one at first.
+    floor: usize,
 }
 
 impl EventEmitter<Close> for AddProjects {}
@@ -61,7 +63,13 @@ impl AddProjects {
             });
         })
         .detach();
-        Self { hq, places: Vec::new(), place: 0, listing: Listing::Loading, picked: Vec::new(), focus, browse_error: None }
+        let floor = {
+            let h = hq.read(cx);
+            // The open floor, or the first with room when it is full.
+            let n = h.floor_count();
+            (h.floor..n).chain(0..h.floor).find(|f| h.office.has_room(*f)).unwrap_or(h.floor)
+        };
+        Self { hq, places: Vec::new(), place: 0, listing: Listing::Loading, picked: Vec::new(), focus, browse_error: None, floor }
     }
 
     /// ×: forget a place. Its folders and desks are left alone.
@@ -159,7 +167,8 @@ impl AddProjects {
             return;
         }
         let picked = std::mem::take(&mut self.picked);
-        self.hq.update(cx, |hq, cx| hq.add_desks(picked, cx));
+        let floor = self.floor;
+        self.hq.update(cx, |hq, cx| hq.add_desks(picked, floor, cx));
         cx.emit(Close);
     }
 
@@ -307,6 +316,45 @@ impl Render for AddProjects {
 
         let n = self.picked.len();
         let label: SharedString = if n > 1 { format!("Add {n} desks").into() } else { "Add desk".into() };
+        // Which floor (D31), when there is more than one. A full one can't
+        // be picked; desks that don't fit go to the next floor with room.
+        let floors: Vec<(String, bool)> = {
+            let hq = self.hq.read(cx);
+            hq.office.floors.iter().enumerate().map(|(f, fl)| (fl.name.clone(), hq.office.has_room(f))).collect()
+        };
+        let floor_row = (floors.len() > 1).then(|| {
+            let mut row = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(div().font_family(FONT_UI).text_size(px(15.)).text_color(rgb(theme::pal().muted)).mr_1().child("On floor"));
+            for (f, (name, room)) in floors.into_iter().enumerate() {
+                let on = f == self.floor;
+                row = row.child(
+                    div()
+                        .id(("add-floor", f))
+                        .h(px(36.))
+                        .px_3()
+                        .flex()
+                        .items_center()
+                        .rounded(px(12.))
+                        .border_2()
+                        .border_color(rgb(if on { theme::pal().pick } else { theme::pal().edge }))
+                        .bg(rgb(theme::pal().card))
+                        .font_family(FONT_TITLE)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(15.))
+                        .text_color(rgb(if room { theme::pal().text } else { theme::pal().muted }))
+                        .when(room, |d| d.cursor_pointer().on_click(cx.listener(move |me, _, _, cx| {
+                            me.floor = f;
+                            cx.notify();
+                        })))
+                        .child(if room { name } else { format!("{name} (full)") }),
+                );
+            }
+            row
+        });
         div()
             .absolute()
             .inset_0()
@@ -354,6 +402,7 @@ impl Render for AddProjects {
                         d.child(div().font_family(FONT_UI).text_size(px(14.)).text_color(rgb(0xB0364A)).child(e))
                     })
                     .child(list)
+                    .children(floor_row)
                     .child(
                         div()
                             .flex()

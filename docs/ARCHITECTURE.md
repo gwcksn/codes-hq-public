@@ -122,6 +122,10 @@ Add `--worktree <name>` to Claude's arguments, with a short unique name such as 
 
 Started by `agents::terminal_spec`: `[$SHELL]` for a shell, `[$SHELL, "-lc", command]` for a command, so the exit code herdr-core reports is the command's own. Labels: `app`, `terminal: <id>`, and `command` / `worktree` when set. No `account` label, so they are never taken for agents. Saved in `office.json` as the desk's `terminals`; at startup they are matched by the `terminal` label, and an unknown one gets its desk from its folder (a worktree belongs to the desk that holds it). Finished terminals stay listed with their exit code until **Close** ends them, but herdr-core refuses to attach one (`finished`), so the UI keeps every running command attached in the background (`Root::kept`).
 
+## Changes and Files (E1, E2)
+
+Git runs as the `git` program (`app::git`), always off the UI thread, with `GIT_TERMINAL_PROMPT=0` so it never waits for a password. Its output is read by pure functions in `model::git` (status, numstat, diffs, the secret check), which are where the tests are. The app never passes `--no-verify` and never deletes a worktree. The status of the open desk's folder is read when Changes or Files opens, after each action, when an agent there finishes, and every 3 s while the desk's tabs are on screen and the window is shown. **Generate message** runs the account's own command through the login shell (`$SHELL -lc`) with `-p` and the staged diff on stdin, so it uses that account's login and never touches its config folder. Coloured code is D29: syntect + two-face, highlighted in the background and kept per file and look.
+
 ## Accounts
 
 `~/.config/codes-hq/config.toml`, created on first run:

@@ -94,12 +94,21 @@ impl Root {
         let selected = hq.selected;
         let desks: Vec<(usize, String, State, Option<u32>)> =
             hq.office.desks.iter().enumerate().map(|(i, d)| (i, d.name(), hq.desk_state(i), hq.lamp(i))).collect();
+        // With more than one floor, each floor's desks sit under its name (E11Rail).
+        let floor_starts: Vec<(usize, String)> = if hq.office.floors.len() > 1 {
+            hq.office.floors.iter().enumerate().filter_map(|(f, fl)| {
+                let r = hq.office.floor_range(f);
+                (!r.is_empty()).then(|| (r.start, fl.name.clone()))
+            }).collect()
+        } else {
+            vec![]
+        };
         let waiting = hq.waiting(FACES);
         let reduced = hq.config.motion == Motion::Reduced;
         // GPUI keeps a shown tooltip until the mouse moves, even under a
         // dialog's backdrop. Leaving the tooltips off while one is open
         // makes GPUI drop it at once.
-        let tips = !(self.settings_open || self.dress.is_some() || self.add.is_some());
+        let tips = !(self.settings_open || self.floors_open || self.dress.is_some() || self.add.is_some());
         let with_tip = move |title: SharedString, line: Option<String>, d: gpui::Stateful<Div>| {
             if tips { d.tooltip(tip(stack, title, line)) } else { d }
         };
@@ -117,6 +126,22 @@ impl Root {
             if stack { d.flex_row().items_center().overflow_x_scroll() } else { d.flex_col().items_center().overflow_y_scroll() }
         });
         for (i, name, state, lamp) in desks {
+            if let Some((_, floor)) = floor_starts.iter().find(|(start, _)| *start == i) {
+                list = list.child(
+                    div()
+                        .flex_none()
+                        .max_w(px(if stack { 90. } else { 48. }))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .font_family(theme::FONT_TERM_UI)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(10.))
+                        .text_color(rgb(pal.term_muted))
+                        .map(|d| if stack { d.pl(px(6.)) } else { d.pt(px(if i == 0 { 0. } else { 6. })) })
+                        .child(floor.clone()),
+                );
+            }
             let on = selected == Some(i);
             let chip = div()
                 .id(("rail-desk", i))
@@ -178,10 +203,7 @@ impl Root {
         }
 
         let settings = with_tip("Settings".into(), None, icon_button("rail-settings"))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.settings_open = true;
-                cx.notify();
-            }))
+            .on_click(cx.listener(|this, _, _, cx| this.set_settings(true, cx)))
             .child(canvas(|_, _, _| {}, |b, _, window, _| gear(b, window, theme::pal().term_muted)).size(px(22.)));
 
         let rule = div().flex_none().bg(rgb(pal.term_border)).map(|d| if stack { d.w(px(1.)).h(px(24.)) } else { d.h(px(1.)).w(px(28.)) });
@@ -256,8 +278,8 @@ impl Root {
     /// Fold or open the office (D21). The room's clock stops while folded.
     pub(super) fn toggle_office(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hq.update(cx, |hq, cx| hq.toggle_office(cx));
-        let shown = !self.hq.read(cx).office.settings.office_collapsed;
-        self.office.update(cx, |o, cx| o.set_visible(shown, cx));
+        // Still stopped if Settings or Floors covers the office.
+        self.sync_office_visible(cx);
         self.focus_terminal(window, cx);
     }
 }

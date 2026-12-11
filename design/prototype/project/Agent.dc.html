@@ -124,7 +124,7 @@ body{margin:0}
         <g display="{{fNeeds}}"><ellipse cx="84" cy="113" rx="12" ry="15" fill="#2A1420"></ellipse><ellipse cx="156" cy="113" rx="12" ry="15" fill="#2A1420"></ellipse><circle cx="80" cy="107" r="4.5" fill="#FFFFFF"></circle><circle cx="152" cy="107" r="4.5" fill="#FFFFFF"></circle></g>
         <g display="{{fDone}}" fill="none" stroke="#2A1420" stroke-width="7" stroke-linecap="round"><path d="M71 118 Q84 101 97 118"></path><path d="M143 118 Q156 101 169 118"></path></g>
       </g>
-      <g display="{{fIdle}}">
+      <g display="{{cup}}">
         <g fill="none" stroke="#8C7FA3" stroke-width="4" stroke-linecap="round">
           <path d="M150 186 q-7 -8 0 -16 q7 -8 0 -16"><animate attributeName="opacity" values="0;0.8;0" dur="2.6s" repeatCount="indefinite"></animate></path>
           <path d="M166 186 q-7 -8 0 -16 q7 -8 0 -16"><animate attributeName="opacity" values="0.8;0;0.8" dur="2.6s" repeatCount="indefinite"></animate></path>
@@ -157,14 +157,14 @@ body{margin:0}
 </svg>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"mood":{"editor":"enum","options":["idle","working","needs","done"],"default":"idle"},"account":{"editor":"enum","options":["claude","cwork"],"default":"claude"},"avatar":{"editor":"enum","options":["robot","cat","owl"],"default":"robot"},"trim":{"editor":"color","default":"#2DC4CA"},"size":{"editor":"int","min":32,"max":480,"default":240},"$preview":{"width":240,"height":260}}'>
+<script type="text/x-dc" data-dc-script data-props='{"mood":{"editor":"enum","options":["idle","working","needs","done","rest"],"default":"idle"},"account":{"editor":"enum","options":["claude","cwork"],"default":"claude"},"avatar":{"editor":"enum","options":["robot","cat","owl"],"default":"robot"},"trim":{"editor":"color","default":"#2DC4CA"},"size":{"editor":"int","min":32,"max":480,"default":240},"$preview":{"width":240,"height":260}}'>
 class Component extends DCLogic {
   renderVals() {
     const m = this.props.mood ?? 'idle';
     const work = (this.props.account ?? 'claude') === 'cwork';
     const s = this.props.size ?? 240;
     const on = (x) => (x ? 'inline' : 'none');
-    const words = { idle: 'idle', working: 'working', needs: 'needs you', done: 'done' };
+    const words = { rest: 'resting', idle: 'idle', working: 'working', needs: 'needs you', done: 'done' };
     const av = this.props.avatar || 'robot';
     const coat = { robot: ['url(#aWhite)', 'url(#aWhiteDim)', '#9AA6B5'], cat: ['url(#aFur)', 'url(#aFurDim)', '#B84E12'], owl: ['url(#aPink)', 'url(#aPinkDeep)', '#B8336F'] }[av] || ['url(#aWhite)', 'url(#aWhiteDim)', '#9AA6B5'];
     return {
@@ -177,13 +177,14 @@ class Component extends DCLogic {
       visor: work ? 'url(#aVisorPlum)' : 'url(#aVisor)',
       isWork: on(work),
       isPersonal: on(!work),
-      fIdle: on(m === 'idle'),
+      fIdle: on(m === 'idle' || m === 'rest'),
+      cup: on(m === 'idle'),
       fWork: on(m === 'working'),
       fNeeds: on(m === 'needs'),
       fDone: on(m === 'done'),
       armsUp: on(m === 'done'),
       armsDown: on(m !== 'done'),
-      bob: m === 'done' ? '0 0; 0 -22; 0 0' : m === 'working' ? '0 0; 0 -3; 0 0' : '0 0; 0 -4; 0 0',
+      bob: m === 'done' ? '0 0; 0 -22; 0 0' : m === 'working' ? '0 0; 0 -3; 0 0' : m === 'rest' ? '0 0; 0 -2; 0 0' : '0 0; 0 -4; 0 0',
       bobDur: m === 'done' ? '0.65s' : m === 'working' ? '0.6s' : '3.4s',
       tilt: m === 'needs' ? 'rotate(-5 120 200)' : 'rotate(0 120 200)'
     };

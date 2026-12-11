@@ -7,6 +7,15 @@ use std::path::{Path, PathBuf};
 pub const MAX_AGENTS_PER_DESK: usize = 2;
 /// Terminals have their own limit, so they never take an agent's seat.
 pub const MAX_TERMINALS_PER_DESK: usize = 3;
+/// The biggest 3D room has 12 cells, one of them the coffee corner (D31).
+pub const MAX_DESKS_PER_FLOOR: usize = 11;
+
+/// A floor you named (D31): "Work", "Freelance". Its place in
+/// `Office::floors` is its order, top of the list first.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Floor {
+    pub name: String,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -18,7 +27,12 @@ pub enum Avatar {
 }
 
 impl Avatar {
-    pub const ALL: [Avatar; 3] = [Avatar::Robot, Avatar::Cat, Avatar::Owl];
+    /// A slice, not an array, so the private line can be cut without changing a length.
+    pub const ALL: &[Avatar] = &[
+        Avatar::Robot,
+        Avatar::Cat,
+        Avatar::Owl,
+    ];
 
     /// The name in sprite file names (`robot_claude_idle.png`).
     pub fn sprite_name(self) -> &'static str {
@@ -56,7 +70,8 @@ pub struct Settings {
     pub theme: Theme,
     /// The avatar for agents without their own.
     pub avatar: Avatar,
-    /// 3D: 5, 8 or 11.
+    /// Before D31: how many desks a 3D floor held (5, 8 or 11). Only read
+    /// to move an old office onto named floors.
     pub desks_per_floor: u8,
     /// Pixel: `None` is Auto, else 2–5.
     pub columns: Option<u8>,
@@ -120,11 +135,14 @@ pub struct Desk {
     pub avatars: [Option<Avatar>; MAX_AGENTS_PER_DESK],
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub terminals: Vec<TermSlot>,
+    /// Its floor, by place in `Office::floors` (D31).
+    #[serde(default)]
+    pub floor: usize,
 }
 
 impl Desk {
     pub fn new(path: PathBuf) -> Self {
-        Self { path, last_account: None, agents: Vec::new(), avatars: [None; MAX_AGENTS_PER_DESK], terminals: Vec::new() }
+        Self { path, last_account: None, agents: Vec::new(), avatars: [None; MAX_AGENTS_PER_DESK], terminals: Vec::new(), floor: 0 }
     }
 
     /// The folder name, shown as the desk's label.
@@ -136,7 +154,10 @@ impl Desk {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Office {
+    /// Kept in floor order: each floor's desks sit together (`floor_range`).
     pub desks: Vec<Desk>,
+    /// Named floors in order (D31). Never empty once loaded.
+    pub floors: Vec<Floor>,
     pub settings: Settings,
     /// Places added with Browse… in Add projects, after the ones in
     /// `config.toml` (which is left for you to edit).
@@ -167,8 +188,16 @@ impl Office {
     /// Loads `office.json`; a missing file is an empty office.
     pub fn load(path: &Path) -> Result<Self, LoadError> {
         match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| LoadError::Corrupt(e.to_string())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Ok(bytes) => {
+                let mut o: Office = serde_json::from_slice(&bytes).map_err(|e| LoadError::Corrupt(e.to_string()))?;
+                o.tidy_floors();
+                Ok(o)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let mut o = Self::default();
+                o.tidy_floors();
+                Ok(o)
+            }
             Err(e) => Err(LoadError::Io(e)),
         }
     }
@@ -182,19 +211,145 @@ impl Office {
         self.desks.iter().position(|d| d.path == path)
     }
 
-    /// Adds a desk at the end; a folder that already has one keeps it.
-    /// Returns the desk's index.
+    /// Adds a desk on the last floor (or the next with room); a folder that
+    /// already has one keeps it. Returns the desk's index.
     pub fn add_desk(&mut self, path: PathBuf) -> usize {
+        self.tidy_floors();
+        let last = self.floors.len() - 1;
+        self.add_desk_to(path, last)
+    }
+
+    /// Adds a desk on `floor`. A full floor sends it to the next floor with
+    /// room, and if none has room, to a new floor (D31). A folder that
+    /// already has a desk keeps it where it is. Returns the desk's index.
+    pub fn add_desk_to(&mut self, path: PathBuf, floor: usize) -> usize {
+        self.tidy_floors();
         if let Some(i) = self.desk_index(&path) {
             return i;
         }
-        self.desks.push(Desk::new(path));
-        self.desks.len() - 1
+        let n = self.floors.len();
+        let start = floor.min(n - 1);
+        let target = (start..n).chain(0..start).find(|&f| self.floor_len(f) < MAX_DESKS_PER_FLOOR).unwrap_or_else(|| self.add_floor(""));
+        let at = self.floor_range(target).end;
+        let mut desk = Desk::new(path);
+        desk.floor = target;
+        self.desks.insert(at, desk);
+        at
     }
 
     /// Removes the desk from the office. The folder is never touched.
     pub fn remove_desk(&mut self, index: usize) -> Option<Desk> {
         (index < self.desks.len()).then(|| self.desks.remove(index))
+    }
+
+    /// Makes the floors whole: an old office gets its floors as "Floor 1",
+    /// "Floor 2", … the way they were filled before (D31), every desk gets a
+    /// floor that exists, and the desks are put in floor order.
+    pub fn tidy_floors(&mut self) {
+        if self.floors.is_empty() {
+            let per = (self.settings.desks_per_floor as usize).clamp(1, MAX_DESKS_PER_FLOOR);
+            let n = self.desks.len().div_ceil(per).max(1);
+            self.floors = (1..=n).map(|i| Floor { name: format!("Floor {i}") }).collect();
+            for (i, d) in self.desks.iter_mut().enumerate() {
+                d.floor = i / per;
+            }
+        }
+        let last = self.floors.len() - 1;
+        for d in &mut self.desks {
+            d.floor = d.floor.min(last);
+        }
+        // Stable: desks keep their order within a floor.
+        self.desks.sort_by_key(|d| d.floor);
+    }
+
+    /// The desks of a floor, as indices into `desks`.
+    pub fn floor_range(&self, floor: usize) -> std::ops::Range<usize> {
+        let start = self.desks.iter().take_while(|d| d.floor < floor).count();
+        start..start + self.floor_len(floor)
+    }
+
+    pub fn floor_len(&self, floor: usize) -> usize {
+        self.desks.iter().filter(|d| d.floor == floor).count()
+    }
+
+    /// A floor has room for one more desk.
+    pub fn has_room(&self, floor: usize) -> bool {
+        self.floor_len(floor) < MAX_DESKS_PER_FLOOR
+    }
+
+    /// Adds a floor at the end. An empty name becomes "Floor N". Returns it.
+    pub fn add_floor(&mut self, name: &str) -> usize {
+        let name = name.trim();
+        let name = if name.is_empty() { format!("Floor {}", self.floors.len() + 1) } else { name.to_string() };
+        self.floors.push(Floor { name });
+        self.floors.len() - 1
+    }
+
+    /// Renames a floor. An empty name is ignored.
+    pub fn rename_floor(&mut self, floor: usize, name: &str) {
+        let name = name.trim();
+        if let Some(f) = self.floors.get_mut(floor)
+            && !name.is_empty()
+        {
+            f.name = name.to_string();
+        }
+    }
+
+    /// Swaps a floor with the one above (`up`) or below it in the list.
+    pub fn move_floor(&mut self, floor: usize, up: bool) {
+        let other = if up { floor.checked_sub(1) } else { Some(floor + 1) };
+        let Some(other) = other.filter(|o| *o < self.floors.len()) else { return };
+        if floor >= self.floors.len() {
+            return;
+        }
+        self.floors.swap(floor, other);
+        for d in &mut self.desks {
+            if d.floor == floor {
+                d.floor = other;
+            } else if d.floor == other {
+                d.floor = floor;
+            }
+        }
+        self.desks.sort_by_key(|d| d.floor);
+    }
+
+    /// Removes a floor, moving its desks to `to`. Never removes a desk: it
+    /// refuses the last floor, and a target without room for them all.
+    pub fn remove_floor(&mut self, floor: usize, to: usize) -> bool {
+        let n = self.floors.len();
+        if n < 2 || floor >= n || (self.floor_len(floor) > 0 && (to >= n || to == floor)) {
+            return false;
+        }
+        if self.floor_len(floor) + self.floor_len(to.min(n - 1)) > MAX_DESKS_PER_FLOOR && self.floor_len(floor) > 0 {
+            return false;
+        }
+        for d in &mut self.desks {
+            if d.floor == floor {
+                d.floor = to;
+            }
+        }
+        self.floors.remove(floor);
+        for d in &mut self.desks {
+            if d.floor > floor {
+                d.floor -= 1;
+            }
+        }
+        self.desks.sort_by_key(|d| d.floor);
+        true
+    }
+
+    /// Moves a desk to the end of another floor. Returns its new index, or
+    /// `None` when that floor is full or it is already there.
+    pub fn move_desk(&mut self, index: usize, to: usize) -> Option<usize> {
+        let from = self.desks.get(index)?.floor;
+        if from == to || to >= self.floors.len() || !self.has_room(to) {
+            return None;
+        }
+        let mut desk = self.desks.remove(index);
+        desk.floor = to;
+        let at = self.floor_range(to).end;
+        self.desks.insert(at, desk);
+        Some(at)
     }
 
     /// Remembers a parent folder for Add projects, showing it again if it
@@ -268,6 +423,107 @@ mod tests {
         // A worktree inside the project belongs to its desk.
         assert_eq!(o.desk_for(Path::new("/p/orbit/.claude/worktrees/orbit-1")), Some(0));
         assert_eq!(o.desk_for(Path::new("/p/other")), None);
+    }
+
+    fn names(o: &Office) -> Vec<(String, usize)> {
+        o.desks.iter().map(|d| (d.name(), d.floor)).collect()
+    }
+
+    #[test]
+    fn an_old_office_gets_its_floors_as_before() {
+        let desks: Vec<String> = (0..10).map(|i| format!(r#"{{"path":"/p/d{i}"}}"#)).collect();
+        let json = format!(r#"{{"desks":[{}],"settings":{{"desks_per_floor":8}}}}"#, desks.join(","));
+        let dir = temp_dir("old-floors");
+        std::fs::write(dir.join("office.json"), json).unwrap();
+        let o = Office::load(&dir.join("office.json")).unwrap();
+        assert_eq!(o.floors.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Floor 1", "Floor 2"]);
+        assert_eq!(o.floor_range(0), 0..8);
+        assert_eq!(o.floor_range(1), 8..10);
+        // Saved and loaded again, nothing moves.
+        o.save(&dir.join("office.json")).unwrap();
+        assert_eq!(Office::load(&dir.join("office.json")).unwrap(), o);
+        // A new office has one floor.
+        assert_eq!(Office::load(&dir.join("none.json")).unwrap().floors.len(), 1);
+    }
+
+    #[test]
+    fn desks_go_to_their_floor_and_spill_when_full() {
+        let mut o = Office::default();
+        o.tidy_floors();
+        o.rename_floor(0, "Work");
+        let free = o.add_floor("Freelance");
+        o.add_desk_to("/p/w1".into(), 0);
+        assert_eq!(o.add_desk_to("/p/f1".into(), free), 1);
+        assert_eq!(o.add_desk_to("/p/w2".into(), 0), 1, "inserted after w1, before the next floor");
+        assert_eq!(names(&o), [("w1".into(), 0), ("w2".into(), 0), ("f1".into(), 1)]);
+        for i in 0..9 {
+            o.add_desk_to(format!("/p/x{i}").into(), 0);
+        }
+        assert_eq!(o.floor_len(0), MAX_DESKS_PER_FLOOR);
+        assert!(!o.has_room(0));
+        // Full: the next floor with room.
+        let i = o.add_desk_to("/p/late".into(), 0);
+        assert_eq!(o.desks[i].floor, 1);
+        // Already there: stays.
+        assert_eq!(o.add_desk_to("/p/w1".into(), 1), 0);
+    }
+
+    #[test]
+    fn every_floor_full_makes_a_new_one() {
+        let mut o = Office::default();
+        for i in 0..MAX_DESKS_PER_FLOOR + 1 {
+            o.add_desk(format!("/p/{i}").into());
+        }
+        assert_eq!(o.floors.len(), 2);
+        assert_eq!(o.floors[1].name, "Floor 2");
+        assert_eq!(o.floor_len(1), 1);
+    }
+
+    #[test]
+    fn floors_move_and_take_their_desks() {
+        let mut o = Office::default();
+        o.add_desk("/p/a".into());
+        o.add_floor("B");
+        o.add_desk_to("/p/b".into(), 1);
+        o.move_floor(1, true);
+        assert_eq!(o.floors[0].name, "B");
+        assert_eq!(names(&o), [("b".into(), 0), ("a".into(), 1)]);
+        o.move_floor(0, true); // already on top
+        assert_eq!(o.floors[0].name, "B");
+        let at = o.move_desk(1, 0).unwrap();
+        assert_eq!(at, 1);
+        assert_eq!(o.floor_len(0), 2);
+        assert_eq!(o.move_desk(0, 0), None);
+    }
+
+    #[test]
+    fn removing_a_floor_never_loses_a_desk() {
+        let mut o = Office::default();
+        o.add_desk("/p/a".into());
+        assert!(!o.remove_floor(0, 0), "the last floor stays");
+        o.add_floor("Two");
+        o.add_desk_to("/p/b".into(), 1);
+        o.add_floor("Three");
+        assert!(!o.remove_floor(1, 1), "desks need somewhere else to go");
+        assert!(o.remove_floor(1, 2));
+        assert_eq!(o.floors.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Floor 1", "Three"]);
+        assert_eq!(names(&o), [("a".into(), 0), ("b".into(), 1)]);
+        // An empty floor goes without asking where.
+        o.add_floor("Empty");
+        assert!(o.remove_floor(2, 99));
+        assert_eq!(o.desks.len(), 2);
+    }
+
+    #[test]
+    fn a_floor_without_room_cant_take_a_removed_floors_desks() {
+        let mut o = Office::default();
+        for i in 0..MAX_DESKS_PER_FLOOR {
+            o.add_desk(format!("/p/{i}").into());
+        }
+        o.add_floor("B");
+        o.add_desk_to("/p/b".into(), 1);
+        assert!(!o.remove_floor(1, 0));
+        assert_eq!(o.move_desk(o.desks.len() - 1, 0), None);
     }
 
     #[test]

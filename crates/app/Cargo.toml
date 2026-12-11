@@ -20,3 +20,6 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 smallvec = "1"
 env_logger = { version = "0.11", default-features = false }
 log = "0.4"
+# Coloured code (D29): pure-Rust regex, two-face for TypeScript, TSX, TOML and more.
+syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-fancy"] }
+two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }

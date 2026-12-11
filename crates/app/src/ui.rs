@@ -2,13 +2,16 @@
 //! right (or below, under 900 px), with a divider between (SPEC §1).
 
 mod dialogs;
+mod floors;
 mod rail;
+mod settings;
 mod terminals;
+pub mod work;
 
 use dialogs::Who;
 
 use crate::add::{AddProjects, Close};
-use crate::hq::{Connection, Hq, HqEvent};
+use crate::hq::{Connection, DeskView, Hq, HqEvent};
 use crate::office::{OfficeEvent, OfficeView};
 use crate::term::{TermEvent, TermView};
 use crate::theme::{self, FONT_MONO, FONT_TERM_UI, FONT_TITLE, FONT_UI};
@@ -40,6 +43,8 @@ pub struct Root {
     term_font: SharedString,
     term_size: f32,
     office: Entity<OfficeView>,
+    /// Changes and Files (E1, E2).
+    work: Entity<work::WorkView>,
     /// The Add projects dialog, while open.
     add: Option<(Entity<AddProjects>, Subscription)>,
     /// The divider is being dragged.
@@ -51,6 +56,14 @@ pub struct Root {
     settings_open: bool,
     /// Change avatar is open for this desk and seat (SPEC §12).
     dress: Option<(usize, usize)>,
+    /// Manage floors is open (D31), what it asks, and the field being typed in.
+    floors_open: bool,
+    /// The "Work ▾" menu in the desk header is open.
+    floor_menu: bool,
+    floor_ask: floors::FloorAsk,
+    floor_field: Option<floors::FloorField>,
+    floor_text: String,
+    floor_focus: gpui::FocusHandle,
     /// The display's scale factor, for sharp pixel characters.
     scale_factor: f32,
     /// A notification was clicked: the agent to open.
@@ -72,12 +85,14 @@ impl Root {
         let alerts = cx.subscribe_in(&hq, window, |this, _, ev: &HqEvent, window, cx| match ev {
             HqEvent::Alert(agent) => this.alert(agent, window, cx),
         });
-        // No animation work while the window can't be seen (ARCHITECTURE.md).
-        // Nor while the office is folded into the rail (D21).
-        let (office_, hq_) = (office.clone(), hq.clone());
-        let visibility = window.observe_window_visibility(move |v, _, cx| {
-            let shown = v.is_visible() && !hq_.read(cx).office.settings.office_collapsed;
-            office_.update(cx, |o, cx| o.set_visible(shown, cx));
+        // No animation work while the window can't be seen (ARCHITECTURE.md),
+        // the office is folded into the rail (D21) or a page covers it (D33):
+        // `sync_office_visible` weighs all three.
+        let visibility = cx.observe_window_visibility(window, |this: &mut Self, v, _, cx| {
+            // git status is only polled while the window can be seen.
+            let visible = v.is_visible();
+            this.hq.update(cx, |hq, _| hq.window_shown = visible);
+            this.sync_office_visible(cx);
         });
         if hq.read(cx).office.settings.office_collapsed {
             office.update(cx, |o, cx| o.set_visible(false, cx));
@@ -95,6 +110,7 @@ impl Root {
                 }
             }
         });
+        let work = cx.new(|cx| work::WorkView::new(hq.clone(), cx));
         Self {
             hq,
             terms: Vec::new(),
@@ -103,12 +119,19 @@ impl Root {
             cmd_focus: cx.focus_handle(),
             term_font,
             term_size,
+            work,
             office,
             add: None,
             dragging: false,
             window_grab: false,
             settings_open: false,
             dress: None,
+            floors_open: false,
+            floor_menu: false,
+            floor_ask: Default::default(),
+            floor_field: None,
+            floor_text: String::new(),
+            floor_focus: cx.focus_handle(),
             scale_factor: window.scale_factor(),
             clicked,
             _observe: observe,
@@ -220,9 +243,17 @@ impl Root {
     /// Esc closes Settings or Change avatar.
     fn shortcut(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = &ev.keystroke.modifiers;
+        if ev.keystroke.key == "escape" && !m.modified() && self.floors_open {
+            // The Floors window's own keys handle Esc while it has them.
+            self.close_floors(window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if ev.keystroke.key == "escape" && !m.modified() && (self.settings_open || self.dress.is_some()) {
-            self.settings_open = false;
-            self.dress = None;
+            // Change avatar sits on top, so Esc closes it first.
+            if self.dress.take().is_none() {
+                self.set_settings(false, cx);
+            }
             cx.notify();
             cx.stop_propagation();
             return;
@@ -260,10 +291,7 @@ impl Root {
             }
             "a" => self.open_add(window, cx),
             "o" => self.toggle_office(window, cx),
-            "," | "<" => {
-                self.settings_open = true;
-                cx.notify();
-            }
+            "," | "<" => self.set_settings(!self.settings_open, cx),
             // Copy and paste belong to the terminal (Ctrl+Shift+C/V).
             _ => return,
         }
@@ -274,6 +302,7 @@ impl Root {
     fn office_event(&mut self, ev: &OfficeEvent, window: &mut Window, cx: &mut Context<Self>) {
         match *ev {
             OfficeEvent::Add => return self.open_add(window, cx),
+            OfficeEvent::Floors => return self.open_floors(window, cx),
             OfficeEvent::Pick(desk) => self.hq.update(cx, |hq, cx| hq.select(desk, cx)),
             OfficeEvent::PickAgent(desk, m) => self.hq.update(cx, |hq, cx| hq.select_agent(desk, m, cx)),
             OfficeEvent::Quick(desk) => self.hq.update(cx, |hq, cx| {
@@ -451,10 +480,7 @@ impl Root {
                     .shadow_sm()
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(pal.card_hover)))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.settings_open = true;
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(|this, _, _, cx| this.set_settings(true, cx)))
                     .child(canvas(|_, _, _| {}, |b, _, window, _| gear(b, window, theme::pal().text)).size_full()),
             ))
             .into_any_element()
@@ -687,6 +713,14 @@ impl Root {
             let accent = if second { theme::partner_accent(hq.accent(desk)) } else { hq.accent(desk) };
             (d.name(), agent, state, accent)
         };
+        // Where the open agent works: its worktree if it has one.
+        let folder = agent.as_ref().and_then(|a| {
+            let hq = self.hq.read(cx);
+            let (d, m) = hq.office.find_agent(&a.id)?;
+            let desk = &hq.office.desks[d];
+            let w = desk.agents[m].worktree.as_deref();
+            Some(crate::add::tilde(&w.map_or(desk.path.clone(), |w| crate::agents::worktree_dir(&desk.path, w))))
+        });
         let Some(agent) = agent else {
             // Terminals but no agent (D24): the desk's name, and what's there.
             let n = self.hq.read(cx).office.desks.get(desk)?.terminals.len();
@@ -697,13 +731,21 @@ impl Root {
             return Some(
                 self.grab_area(div(), cx)
                     .flex()
-                    .flex_col()
+                    .items_center()
+                    .gap_3()
                     .px_4()
                     .py_2()
                     .bg(rgb(theme::pal().term_chrome))
                     .font_family(FONT_TERM_UI)
-                    .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(17.)).text_color(rgb(theme::pal().term_text)).child(name))
-                    .child(div().text_size(px(13.)).text_color(rgb(theme::pal().term_muted)).child(line))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(17.)).text_color(rgb(theme::pal().term_text)).child(name))
+                            .child(div().text_size(px(13.)).text_color(rgb(theme::pal().term_muted)).child(line)),
+                    )
+                    .child(div().text_size(px(13.)).child(self.floor_picker(desk, cx)))
                     .into_any_element(),
             );
         };
@@ -760,11 +802,17 @@ impl Root {
                         .flex_col()
                         .child(
                             div()
+                                .flex()
+                                .items_baseline()
+                                .gap_2()
                                 .font_family(FONT_TERM_UI)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(17.))
-                                .text_color(rgb(theme::pal().term_text))
-                                .child(name),
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_size(px(17.))
+                                        .text_color(rgb(theme::pal().term_text))
+                                        .child(name),
+                                ),
                         )
                         .child(
                             div()
@@ -775,9 +823,12 @@ impl Root {
                                 .text_size(px(13.))
                                 .text_color(rgb(theme::pal().term_muted))
                                 .child(div().size(px(8.)).rounded_full().bg(rgb(theme::state_dot(state))))
-                                .child(theme::state_title(state)),
+                                .child(theme::state_title(state))
+                                .when_some(folder, |r, f| r.child(div().w(px(6.))).child(div().truncate().child(f))),
                         ),
                 )
+                // Its floor, and the menu to move the desk (E11Move).
+                .child(div().font_family(FONT_TERM_UI).text_size(px(13.)).child(self.floor_picker(desk, cx)))
                 .child(
                     div()
                         .px_2()
@@ -1089,7 +1140,8 @@ impl Root {
             return None;
         }
         let chip = terminals::tab_chip;
-        let adding = hq.adding_agent || hq.adding_term;
+        // Changes or Files open: no agent or terminal tab is the open one.
+        let adding = hq.adding_agent || hq.adding_term || hq.on_work();
         let mut strip = div()
             .flex_none()
             .flex()
@@ -1141,8 +1193,42 @@ impl Root {
         strip = self.terminal_tabs(strip, desk, cx);
         let hq = self.hq.read(cx);
         let d = &hq.office.desks[desk];
-        // The view buttons, on the right.
+        // The view buttons, on the right: Changes and Files (D28), then
+        // See both or Agent + terminal.
         let mut views = div().ml_auto().flex().items_center().gap(px(6.));
+        let view = hq.view;
+        let work = hq.work_folder();
+        let is_git = work.as_ref().and_then(|(f, _)| hq.git.get(f)).copied();
+        let changed = work.as_ref().and_then(|(f, _)| hq.snaps.get(f)).map(|s| s.status.count());
+        if is_git == Some(true) {
+            let on = view == DeskView::Changes;
+            views = views.child(
+                chip("changes".into(), on)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.hq.update(cx, |hq, cx| hq.show_view(if on { DeskView::Panes } else { DeskView::Changes }, cx));
+                        this.focus_terminal(window, cx);
+                    }))
+                    .child("Changes")
+                    .when_some(changed.filter(|n| *n > 0), |c, n| {
+                        c.child(
+                            div()
+                                .px(px(6.))
+                                .rounded(px(8.))
+                                .bg(rgb(theme::pal().term_border))
+                                .text_size(px(11.))
+                                .text_color(rgb(theme::pal().term_text))
+                                .child(n.to_string()),
+                        )
+                    }),
+            );
+        }
+        if is_git.is_some() {
+            let on = view == DeskView::Files;
+            views = views.child(chip("files".into(), on).child("Files").on_click(cx.listener(move |this, _, window, cx| {
+                this.hq.update(cx, |hq, cx| hq.show_view(if on { DeskView::Panes } else { DeskView::Files }, cx));
+                this.focus_terminal(window, cx);
+            })));
+        }
         if d.agents.len() >= codes_hq_model::office::MAX_AGENTS_PER_DESK {
             views = views.child(
                 chip("see-both".into(), hq.see_both)
@@ -1181,7 +1267,10 @@ impl Root {
         for (id, _, view, _) in &self.terms {
             let on = self.terms.len() == 1 || current.as_ref() == Some(id);
             let hq = self.hq.read(cx);
-            let title = if let Some((d, m)) = hq.office.find_agent(id) {
+            let title = if self.terms.len() == 1 && hq.office.find_agent(id).is_some() {
+                // One agent: the desk header already shows name, path and state.
+                None
+            } else if let Some((d, m)) = hq.office.find_agent(id) {
                 let desk = &hq.office.desks[d];
                 let slot = &desk.agents[m];
                 let state = hq.agent_state(id);
@@ -1204,8 +1293,9 @@ impl Root {
                         .child(div().size(px(8.)).rounded_full().bg(rgb(theme::state_dot(state)))),
                 )
                 .into_any_element()
+                .into()
             } else {
-                self.terminal_title(id, cx)
+                Some(self.terminal_title(id, cx))
             };
             row = row.child(
                 div()
@@ -1219,7 +1309,7 @@ impl Root {
                     .border_1()
                     .border_color(rgb(if on { theme::pal().term_focus } else { theme::pal().term_panel }))
                     .bg(rgb(theme::pal().term_bg))
-                    .child(title)
+                    .children(title)
                     .child(div().flex_1().min_h_0().child(view.clone())),
             );
         }
@@ -1229,7 +1319,10 @@ impl Root {
     /// herdr's bottom strip: where the agents run, how many, and the
     /// shortcut to the next one that needs you.
     fn status_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let desks = &self.hq.read(cx).office.desks;
+        let hq = self.hq.read(cx);
+        // The open folder's branch, from the git status read every few seconds.
+        let branch = hq.work_folder().and_then(|(f, _)| hq.snaps.get(&f)?.status.branch.clone());
+        let desks = &hq.office.desks;
         let n = desks.iter().map(|d| d.agents.len()).sum::<usize>();
         let terms = desks.iter().map(|d| d.terminals.len()).sum::<usize>();
         let dot = || div().size(px(3.)).rounded_full().bg(rgb(theme::pal().term_border));
@@ -1247,6 +1340,16 @@ impl Root {
             .text_size(px(12.))
             .text_color(rgb(theme::pal().term_muted))
             .child("This computer")
+            .when_some(branch, |b, name| {
+                b.child(dot()).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .child(canvas(|_, _, _| {}, |b, _, window, _| branch_icon(b, window)).size(px(12.)))
+                        .child(name),
+                )
+            })
             .child(dot())
             .child(format!("{n} agent{}", if n == 1 { "" } else { "s" }))
             .when(terms > 0, |b| b.child(dot()).child(format!("{terms} terminal{}", if terms == 1 { "" } else { "s" })))
@@ -1276,9 +1379,11 @@ impl Root {
             };
             (hq.selected, conn_msg, hq.notice.clone())
         };
-        let adding_term = self.hq.read(cx).adding_term;
+        let (adding_term, on_work) = { let hq = self.hq.read(cx); (hq.adding_term, hq.on_work()) };
         let body = if let Some((title, body)) = conn_msg {
             Self::message(title, body)
+        } else if on_work {
+            self.work.clone().into_any_element()
         } else if let (true, Some(desk)) = (adding_term, selected) {
             self.new_terminal(desk, cx)
         } else if !self.terms.is_empty() {
@@ -1395,17 +1500,19 @@ impl Render for Root {
             }
         }
         let header = self.office_header(cx);
+        let settings_open = self.settings_open;
         let empty = self.hq.read(cx).office.desks.is_empty();
         let split = self.hq.read(cx).office.settings.divider.clamp(SPLIT_MIN, SPLIT_MAX);
         let stack = f32::from(window.viewport_size().width) < STACK_BELOW;
-        let collapsed = self.hq.read(cx).office.settings.office_collapsed;
+        // Settings shows on the office side, even while the office is folded (D33).
+        let collapsed = self.hq.read(cx).office.settings.office_collapsed && !settings_open && !self.floors_open;
         let mut fill = StyleRefinement::default();
         fill.size.width = Some(relative(1.).into());
         fill.size.height = Some(relative(1.).into());
         // The sky runs behind the header, the room and the waiting rows (D20);
         // the room paints the lowest band, which the waiting rows continue.
         let sky = theme::pal().sky;
-        let office = div()
+        let office = if self.floors_open { self.floors_page(window, cx) } else if settings_open { self.settings_page(cx) } else { div()
             .size_full()
             .flex()
             .flex_col()
@@ -1419,7 +1526,8 @@ impl Render for Root {
                     .child(self.office.clone().cached(fill))
                     .when(empty, |d| d.child(self.empty_card(cx))),
             )
-            .when(!empty, |d| d.child(self.waiting_bar(cx)));
+            .when(!empty, |d| d.child(self.waiting_bar(cx)))
+            .into_any_element() };
         let panel = self.panel(stack, cx);
         let grip = div().rounded(px(4.)).bg(rgb(theme::pal().term_border));
         let divider = div()
@@ -1469,14 +1577,13 @@ impl Render for Root {
                 }
             })
             .children(add)
-            .when(self.settings_open, |d| d.child(self.settings_dialog(cx)))
             .when_some(self.dress, |d, (desk, seat)| d.child(self.avatar_dialog(desk, seat, cx)))
             .into_any_element()
     }
 }
 
 /// The settings gear: a toothed cog outline with a round hole (20 px).
-fn gear(b: gpui::Bounds<gpui::Pixels>, window: &mut Window, ink: u32) {
+pub(crate) fn gear(b: gpui::Bounds<gpui::Pixels>, window: &mut Window, ink: u32) {
     let c = b.center();
     let ink: gpui::Hsla = rgb(ink).into();
     let mut p = gpui::PathBuilder::stroke(px(1.8));
@@ -1513,5 +1620,30 @@ fn pencil(b: gpui::Bounds<gpui::Pixels>, window: &mut Window) {
     p.line_to(gpui::point(c.x - px(4.5), c.y + px(4.5)));
     if let Ok(path) = p.build() {
         window.paint_path(path, rgb(theme::pal().term_chrome));
+    }
+}
+
+/// The branch mark in the status bar: a main line and a branch that
+/// curves off it, each ending in a ring (12 px).
+fn branch_icon(b: gpui::Bounds<gpui::Pixels>, window: &mut Window) {
+    let o = b.origin;
+    let at = |x: f32, y: f32| gpui::point(o.x + px(x), o.y + px(y));
+    let mut p = gpui::PathBuilder::stroke(px(1.2));
+    let ring = |p: &mut gpui::PathBuilder, cx: f32, cy: f32| {
+        for i in 0..=16 {
+            let a = i as f32 / 16. * std::f32::consts::TAU;
+            let q = at(cx + 1.6 * a.cos(), cy + 1.6 * a.sin());
+            if i == 0 { p.move_to(q) } else { p.line_to(q) }
+        }
+    };
+    ring(&mut p, 3.5, 2.2);
+    ring(&mut p, 3.5, 9.8);
+    ring(&mut p, 9., 3.5);
+    p.move_to(at(3.5, 3.8));
+    p.line_to(at(3.5, 8.2));
+    p.move_to(at(9., 5.1));
+    p.curve_to(at(3.5, 7.8), at(9., 7.8));
+    if let Ok(path) = p.build() {
+        window.paint_path(path, rgb(theme::pal().term_muted));
     }
 }

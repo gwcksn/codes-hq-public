@@ -98,7 +98,7 @@ impl Root {
     pub(super) fn terminal_tabs(&self, mut strip: Div, desk: usize, cx: &mut Context<Self>) -> Div {
         let hq = self.hq.read(cx);
         let Some(d) = hq.office.desks.get(desk) else { return strip };
-        let adding = hq.adding_agent || hq.adding_term;
+        let adding = hq.adding_agent || hq.adding_term || hq.on_work();
         for (t, slot) in d.terminals.iter().enumerate() {
             let on = !adding && hq.term == t && (hq.on_term || hq.split || d.agents.is_empty());
             let (words, color) = run_look(hq.run_of(&slot.id), slot.command.is_some());

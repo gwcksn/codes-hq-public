@@ -73,14 +73,17 @@ fn paint_item(item: &Item, cam: &Cam, window: &mut Window, cx: &mut App) {
                 let b = Bounds::new(cam.screen((*x, *y)), size(px(w * k), px(h * k)));
                 let _ = window.paint_image(b, b, Corners::default(), img.clone(), *frame, false);
             }
-            Item::Label { cx: lx, top, text: name, bg, fg, dots, struck, lamp } => {
+            Item::Label { cx: lx, top, text: name, sub, bg, fg, dots, struck, lamp } => {
                 // Sized like the terminal side's text (D18).
                 let fs = 13. * k;
                 let (line, tw) = text(&ellipsize(name, 22), theme::FONT_TITLE, FontWeight::SEMIBOLD, fs, hsla(*fg, 1.0), window);
+                // What the agent is doing away from the desk: lighter, after the name (E9).
+                let sub = sub.map(|s| text(s, theme::FONT_TITLE, FontWeight::NORMAL, fs, hsla(*fg, 0.62), window));
+                let sub_w = sub.as_ref().map_or(0., |(_, w)| w + 5. * k);
                 let dot = 8. * k;
                 let dots_w = dots.len() as f32 * dot + dots.len().saturating_sub(1) as f32 * 4. * k;
                 let (pad_x, pad_y, lh) = (10. * k, 4. * k, fs * 1.3);
-                let w = pad_x * 2. + dots_w + 7. * k + tw;
+                let w = pad_x * 2. + dots_w + 7. * k + tw + sub_w;
                 let h = pad_y * 2. + lh;
                 let o = cam.screen((*lx, *top));
                 let left = o.x - px(w / 2.);
@@ -94,6 +97,9 @@ fn paint_item(item: &Item, cam: &Cam, window: &mut Window, cx: &mut App) {
                 }
                 let x = left + px(pad_x + dots_w + 7. * k);
                 let _ = line.paint(point(x, o.y + px(pad_y)), px(lh), TextAlign::Left, None, window, cx);
+                if let Some((l, _)) = &sub {
+                    let _ = l.paint(point(x + px(tw + 5. * k), o.y + px(pad_y)), px(lh), TextAlign::Left, None, window, cx);
+                }
                 if *struck {
                     let bar = Bounds::new(point(x, o.y + px(h / 2. - k)), size(px(tw), px(2. * k)));
                     window.paint_quad(quad(bar, px(0.), rgb(*fg), px(0.), rgb(*fg), BorderStyle::Solid));
@@ -158,6 +164,37 @@ fn paint_item(item: &Item, cam: &Cam, window: &mut Window, cx: &mut App) {
                 let _ = line.paint(point(b.origin.x + px(pad_x), o.y + px(pad_y)), px(lh), TextAlign::Left, None, window, cx);
             }
             Item::Plus { cx: px_, cy } => plus(cam.screen((*px_, *cy)), k, window),
+            Item::Zzz { x, y, size: zs, alpha, pixel } => {
+                // Three z, each smaller and a little higher (design: 20 / 15 / 11).
+                let (family, weight) = if *pixel { (PIXEL_FONT, FontWeight::NORMAL) } else { (theme::FONT_TITLE, FontWeight::SEMIBOLD) };
+                let color = hsla(theme::pal().text, *alpha);
+                let o = cam.screen((*x, *y));
+                let mut left = o.x;
+                for f in [1., 0.75, 0.55] {
+                    let fs = zs * f * k;
+                    let (line, w) = text("z", family, weight, fs, color, window);
+                    // Bottoms line up with the biggest z.
+                    let top = o.y + px(zs * k - fs);
+                    let _ = line.paint(point(left, top), px(fs), TextAlign::Left, None, window, cx);
+                    left += px(w);
+                }
+            }
+            Item::Chat { x, y, w, h, alpha } => {
+                if *alpha > 0.01 {
+                    let b = Bounds::new(cam.screen((*x, *y)), size(px(w * k), px(h * k)));
+                    let r = h * k / 2.;
+                    window.paint_quad(quad(b, px(r), hsla(0xFFFFFF, *alpha), px(0.), hsla(0xFFFFFF, 0.), BorderStyle::Solid));
+                    // Three dots, 5 of 24 high, 4 apart (design).
+                    let d = h * k * 5. / 24.;
+                    let gap = h * k * 4. / 24.;
+                    let start = f32::from(b.origin.x) + (w * k - (3. * d + 2. * gap)) / 2.;
+                    let cy = f32::from(b.origin.y) + (h * k - d) / 2.;
+                    for i in 0..3 {
+                        let dot = Bounds::new(point(px(start + i as f32 * (d + gap)), px(cy)), size(px(d), px(d)));
+                        window.paint_quad(quad(dot, px(d / 2.), hsla(0x5E536C, *alpha), px(0.), hsla(0, 0.), BorderStyle::Solid));
+                    }
+                }
+            }
             Item::Rects { rects, color, alpha } => {
                 for &(x, y, w, h) in rects {
                     let b = Bounds::new(cam.screen((x, y)), size(px(w * k), px(h * k)));

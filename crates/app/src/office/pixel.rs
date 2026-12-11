@@ -112,6 +112,7 @@ impl OfficeView {
         &mut self,
         desks: &[DeskInfo],
         layout: Layout,
+        floor: &super::life::Floor,
         frame: Frame,
         cx: &mut Context<Self>,
     ) -> PixelScene {
@@ -120,6 +121,8 @@ impl OfficeView {
         let mut items = Vec::new();
         let mut hits = Vec::new();
         let cols = layout.cols;
+        // What a walker may pass behind, per desk: drawn again over it (life.rs).
+        let mut occluders = super::life::Occluders::new();
 
         let pal = theme::pal();
         if let Some(l) = self.image(ImageKey::PixelRoom { cols, rows: layout.rows, n, night: pal.night }, cx) {
@@ -149,14 +152,18 @@ impl OfficeView {
                 n,
             };
             if let Some(l) = self.image(key, cx) {
-                items.push(Item::Image { img: l.image.clone(), frame: 0, x, y, w: CELL_W, h: CELL_H });
+                let tile = Item::Image { img: l.image.clone(), frame: 0, x, y, w: CELL_W, h: CELL_H };
+                occluders.entry(i).or_default().push(tile.clone());
+                items.push(tile);
             }
         }
         // Night: a pendant lamp over each desk, under the agents and bubbles.
         if pal.night {
             for i in 0..desks.len() {
                 let (x, y) = cell_origin(i, cols);
-                items.push(Item::PxPendant { x: x + 46., y: y + 4., top: y - 1. });
+                let lamp = Item::PxPendant { x: x + 46., y: y + 4., top: y - 1. };
+                occluders.entry(i).or_default().push(lamp.clone());
+                items.push(lamp);
             }
         }
 
@@ -182,11 +189,14 @@ impl OfficeView {
                 (pal.label_empty, pal.label_empty_text)
             };
             let dots = if on { d.seats.iter().map(|s| theme::state_dot(s.state)).collect() } else { vec![theme::state_dot(State::NoSession)] };
+            let pose = self.away(d, t);
+            let (name, sub) = super::life::tag(d, pose);
             items.push(Item::PxTag {
                 x: x + CELL_W / 2.,
                 y: y + 119. / 3.,
                 centred: true,
-                text: d.name.clone(),
+                // The pixel design keeps one style: "kite Coffee".
+                text: sub.map_or(name.clone(), |s| format!("{name} {s}")),
                 font: 21.,
                 lh: 20.,
                 pad: (7., 2., 3.),
@@ -195,7 +205,7 @@ impl OfficeView {
                 dots,
                 struck: d.missing,
                 min_w: 0.,
-                max_chars: 20,
+                max_chars: 28,
                 lamp: d.lamp,
             });
             hits.push(Hit { kind: HitKind::Desk(d.index), shape: Shape::Rect(x + 6., y + 38., 60., 12.) });
@@ -204,6 +214,10 @@ impl OfficeView {
                 hits.push(Hit { kind: HitKind::Quick(d.index), shape: Shape::Rect(x + 17., y + 8., 14., 14.) });
             }
             for (m, seat) in d.seats.iter().enumerate() {
+                // Away: drawn after every desk, where it is (life.rs).
+                if pose.is_some() {
+                    continue;
+                }
                 let ax = x + if two { [6., 38.][m] } else { 10. };
                 let ay = y - 3.;
                 let arrived = *self.arrived.entry(seat.id.clone()).or_insert(now);
@@ -216,9 +230,11 @@ impl OfficeView {
                 };
                 let accent = if m == 0 { d.accent } else { theme::partner_accent(d.accent) };
                 let name = format!("{}_{}_{}", seat.avatar, seat.outfit, theme::state_mood(seat.state));
-                if let Some(l) = self.image(ImageKey::PixelSheet { name, accent, n }, cx) {
+                if let Some(l) = self.image(ImageKey::PixelSheet { name, accent, n, lying: false }, cx) {
                     let frame = if reduced { 0 } else { (t * l.fps) as usize % l.frames.max(1) };
-                    items.push(Item::Image { img: l.image.clone(), frame, x: ax, y: ay + drop, w: 28., h: 34. });
+                    let me = Item::Image { img: l.image.clone(), frame, x: ax, y: ay + drop, w: 28., h: 34. };
+                    occluders.entry(i).or_default().push(me.clone());
+                    items.push(me);
                 }
                 let kind = if two { HitKind::Agent(d.index, m) } else { HitKind::Desk(d.index) };
                 hits.push(Hit { kind, shape: Shape::Rect(ax, ay, 28., 34.) });
@@ -265,6 +281,7 @@ impl OfficeView {
                 }
             }
         }
+        self.away_px(desks, n, floor, &occluders, t, &mut items, &mut hits, cx);
         PixelScene { items, hits, layout }
     }
 }

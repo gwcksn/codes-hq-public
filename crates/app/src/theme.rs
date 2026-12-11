@@ -89,6 +89,40 @@ pub struct Palette {
     pub term_alert: u32,
     /// ANSI colours 0–15.
     pub ansi: [u32; 16],
+    /// Coloured code and diffs (D29).
+    pub code: CodeColors,
+}
+
+/// The colours of code in Changes and Files (D29), one set per look.
+pub struct CodeColors {
+    pub keyword: u32,
+    pub string: u32,
+    /// Types, classes, and names that start with a capital.
+    pub kind: u32,
+    pub function: u32,
+    pub comment: u32,
+    /// Numbers and constants like `true`.
+    pub number: u32,
+    /// HTML/JSX tags and attribute names.
+    pub tag: u32,
+    pub attribute: u32,
+    pub punctuation: u32,
+    /// Behind added and removed lines.
+    pub add_bg: u32,
+    pub del_bg: u32,
+    /// The `+` / `−` and the numbers in the diff.
+    pub add: u32,
+    pub del: u32,
+    /// Hunk headers ("CompanyForm").
+    pub section_bg: u32,
+    /// The gutter bars in Files.
+    pub bar_added: u32,
+    pub bar_modified: u32,
+    pub bar_removed: u32,
+    /// The status letters: M, A, D.
+    pub letter_modified: u32,
+    pub letter_added: u32,
+    pub letter_deleted: u32,
 }
 
 pub const NIGHT: Palette = Palette {
@@ -142,6 +176,28 @@ pub const NIGHT: Palette = Palette {
         0x2C2E31, 0xE06C75, 0x98C379, 0xE5C07B, 0x81A2BE, 0xC678DD, 0x56B6C2, 0xD2D4D9, //
         0x696A6D, 0xFF7B85, 0xB5E08F, 0xF0D08F, 0x9DBBD6, 0xD79AEA, 0x7CCDD6, 0xFFFFFF,
     ],
+    code: CodeColors {
+        keyword: 0xC678DD,
+        string: 0xE5C07B,
+        kind: 0x56B6C2,
+        function: 0x61AFEF,
+        comment: 0x7F848E,
+        number: 0xD19A66,
+        tag: 0xE06C75,
+        attribute: 0xD19A66,
+        punctuation: 0xABB2BF,
+        add_bg: 0x1E2A21,
+        del_bg: 0x33212A,
+        add: 0x98C379,
+        del: 0xE06C75,
+        section_bg: 0x1E2024,
+        bar_added: 0x98C379,
+        bar_modified: 0x81A2BE,
+        bar_removed: 0xE06C75,
+        letter_modified: 0xE5C07B,
+        letter_added: 0x98C379,
+        letter_deleted: 0xE06C75,
+    },
 };
 
 pub const EVENING: Palette = Palette {
@@ -195,6 +251,28 @@ pub const EVENING: Palette = Palette {
         0x3B3541, 0xC4384A, 0x4E8A2E, 0xA86A0C, 0x3A6EA5, 0x9A4AB8, 0x23848F, 0xD8CEC8, //
         0x7C7077, 0xD9505F, 0x5E9E3C, 0xBF8019, 0x4E83BD, 0xAE5FCB, 0x2E99A5, 0xEFE6E0,
     ],
+    code: CodeColors {
+        keyword: 0x9A3FB8,
+        string: 0x8A5A00,
+        kind: 0x186670,
+        function: 0x2F64A8,
+        comment: 0x8C7F87,
+        number: 0xA8540C,
+        tag: 0xC0364A,
+        attribute: 0xA8540C,
+        punctuation: 0x5A525F,
+        add_bg: 0xE3EFD6,
+        del_bg: 0xF6DAD8,
+        add: 0x3E7D22,
+        del: 0xC4384A,
+        section_bg: 0xF1E7E0,
+        bar_added: 0x5E9E3C,
+        bar_modified: 0x4E83BD,
+        bar_removed: 0xC4384A,
+        letter_modified: 0xA86A0C,
+        letter_added: 0x4E8A2E,
+        letter_deleted: 0xC4384A,
+    },
 };
 
 static LOOK: AtomicU8 = AtomicU8::new(1);
@@ -362,5 +440,31 @@ mod tests {
         let luma = |c: u32| ((c >> 16) & 0xff) * 3 + ((c >> 8) & 0xff) * 6 + (c & 0xff);
         assert!(luma(NIGHT.term_bg) < luma(NIGHT.term_fg));
         assert!(luma(EVENING.term_bg) > luma(EVENING.term_fg));
+    }
+
+    /// Code stays readable on its own background and on added/removed lines.
+    #[test]
+    fn code_colours_read_in_both_looks() {
+        // WCAG relative luminance and contrast ratio.
+        let lum = |c: u32| {
+            let ch = |s: u32| {
+                let v = ((c >> s) & 0xff) as f64 / 255.;
+                if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0)
+        };
+        let contrast = |a: u32, b: u32| {
+            let (x, y) = (lum(a), lum(b));
+            (x.max(y) + 0.05) / (x.min(y) + 0.05)
+        };
+        for p in [&NIGHT, &EVENING] {
+            let c = &p.code;
+            for fg in [c.keyword, c.string, c.kind, c.function, c.number, c.tag, c.punctuation, p.term_fg] {
+                for bg in [p.term_bg, c.add_bg, c.del_bg] {
+                    assert!(contrast(fg, bg) >= 4.0, "{fg:06X} on {bg:06X}: {:.2}", contrast(fg, bg));
+                }
+            }
+            assert!(contrast(c.comment, p.term_bg) >= 3.0);
+        }
     }
 }
