@@ -71,7 +71,7 @@ Prove the risky parts before building anything nice. Throwaway code is fine; the
 - [x] Meet every speed target in `ARCHITECTURE.md`. No work while hidden.
 - [x] Keyboard shortcuts. Suggest a set that doesn't clash with Hyprland or Claude Code, and ask Gilang.
 - [x] A release build, an icon of our own, a `.desktop` file and `just install`.
-- [ ] Memory under 300 MB after a day of use (target added 2026-12-11, after the picture cache fix in `fdcca1a`). Check it near the end of the week.
+- [ ] Memory under 300 MB after a day of use (target added 2026-12-11, after the picture cache fix). Check it near the end of the week.
 - [ ] **Done when:** it has been Gilang's main way to run agents for a week.
 - Notes: first frame after 94–118 ms (`CODES_HQ_TIMING=1`). With 12 desks in 3D the app uses about 5% of a core; on a workspace that isn't shown it used 0 CPU ticks in 10 s (GPUI's window visibility, from Wayland's `suspended` state, stops the office clock). The clock runs at 15 fps in 3D and 6 fps in pixel. "Key press to screen under 30 ms with 4 agents printing" was not measured with a tool; it felt instant on Hyprland. Shortcuts are D17. `just install` puts the app and hook in `~/.local/bin`, assets in `~/.local/share/codes-hq/assets` (or `CODES_HQ_ASSETS`), plus the icon and `codes-hq.desktop`; `just uninstall` removes them and nothing else. The week of daily use starts when Gilang installs it.
 
