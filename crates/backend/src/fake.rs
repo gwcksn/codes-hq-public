@@ -85,7 +85,7 @@ impl SessionBackend for FakeBackend {
         self.inner.terms.lock().unwrap().insert(
             id.clone(),
             FakeTerm {
-                info: TerminalInfo { id: id.clone(), labels: spec.labels, cwd: spec.cwd, live: true, exit_code: None },
+                info: TerminalInfo { id: id.clone(), labels: spec.labels, cwd: spec.cwd, live: true, exit_code: None, claude: None },
                 screen: banner.into_bytes(),
                 viewer: None,
                 size: spec.size,

@@ -66,6 +66,15 @@ impl Paths {
         self.agents_dir().join(format!("{id}.json"))
     }
 
+    /// Where the office leaves its answer to a permission question (E3).
+    pub fn answers_dir(&self) -> PathBuf {
+        self.state_dir.join("answers")
+    }
+
+    pub fn answer_file(&self, id: &str) -> PathBuf {
+        self.answers_dir().join(format!("{id}.json"))
+    }
+
     pub fn hooks_file(&self) -> PathBuf {
         self.state_dir.join("hooks.json")
     }

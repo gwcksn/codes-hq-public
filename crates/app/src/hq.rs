@@ -7,7 +7,7 @@ use crate::{agents, omarchy, theme, watcher::StateWatcher};
 use codes_hq_backend::{BackendEvent, FakeBackend, HcBackend, SessionBackend, TerminalId, TerminalInfo};
 use codes_hq_model::office::{Avatar, Style, Theme};
 use codes_hq_model::office::{MAX_AGENTS_PER_DESK, MAX_TERMINALS_PER_DESK};
-use codes_hq_model::{AgentRecord, AgentSlot, Config, Event, Office, Paths, State, TermSlot, next, paths::new_agent_id};
+use codes_hq_model::{AgentRecord, AgentSlot, Config, Outfit, Event, Office, Paths, State, TermSlot, next, paths::new_agent_id};
 use futures::StreamExt;
 use futures::channel::mpsc as async_mpsc;
 use gpui::{Context, EventEmitter, Task};
@@ -38,6 +38,17 @@ pub const DEMO_MORE: [(&str, &str, State); 7] = [
 /// In the demo these desks get a second agent (design/previews/13-two-agents.png).
 const DEMO_SECOND: [(&str, &str, State); 1] = [("bakery", "claude", State::Idle)];
 
+/// `--demo` questions the office can answer (E3, design/enhancements/previews):
+/// kite's is short, wiki's (`--demo-big`) has to be shown whole first.
+fn demo_ask(name: &str) -> Option<codes_hq_model::Ask> {
+    let full = match name {
+        "kite" => "npm test",
+        "wiki" => "npm run migrate:staging -- --table pages --set-timezone Asia/Jakarta --backup backups/pages-1210.sql && npm test -- --run src/pages",
+        _ => return None,
+    };
+    Some(codes_hq_model::Ask { key: format!("demo-{name}"), verb: "Run".into(), full: full.into() })
+}
+
 fn demo_entry(name: &str) -> Option<&'static (&'static str, &'static str, State)> {
     DEMO.iter().chain(DEMO_MORE.iter()).find(|d| d.0 == name)
 }
@@ -48,6 +59,9 @@ pub struct Shell {
     pub terminal: TerminalId,
     /// `None` while it runs; then its exit code (`None` inside when killed).
     pub exit: Option<Option<i32>>,
+    /// Claude Code runs in it, started by hand (D36): its state from its own
+    /// status reports. It sits at the desk like an agent.
+    pub claude: Option<State>,
 }
 
 /// What a terminal's tab and the desk lamp show.
@@ -168,6 +182,8 @@ pub struct Waiting {
     /// The outfit part of the sprite name (`Outfit::sprite`).
     pub outfit: &'static str,
     pub accent: u32,
+    /// A yes/no permission question the office can answer (E3, D37).
+    pub ask: Option<codes_hq_model::Ask>,
 }
 
 impl Hq {
@@ -247,6 +263,12 @@ impl Hq {
 
     pub fn set_sounds(&mut self, on: bool, cx: &mut Context<Self>) {
         self.office.settings.sounds = on;
+        self.save();
+        cx.notify();
+    }
+
+    pub fn set_life(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.office.settings.life = on;
         self.save();
         cx.notify();
     }
@@ -376,19 +398,35 @@ impl Hq {
     }
 
     /// The next agent in `state` after the open one, by desk then seat,
-    /// wrapping around (the counters and Ctrl+Shift+N).
-    pub fn next_in(&self, state: State) -> Option<(usize, usize)> {
-        let all: Vec<(usize, usize)> = self
+    /// wrapping around (the counters and Ctrl+Shift+N). Claude started by
+    /// hand in a terminal counts, after the desk's agents (D36). Its id:
+    /// an agent's or a terminal's.
+    pub fn next_in(&self, state: State) -> Option<String> {
+        let all: Vec<(usize, usize, String)> = self
             .office
             .desks
             .iter()
             .enumerate()
-            .flat_map(|(d, desk)| desk.agents.iter().enumerate().map(move |(m, a)| (d, m, a)))
-            .filter(|(_, _, a)| self.agent_state(&a.id) == state)
-            .map(|(d, m, _)| (d, m))
+            .flat_map(|(d, desk)| {
+                let agents = desk.agents.iter().enumerate().filter(|(_, a)| self.agent_state(&a.id) == state).map(move |(m, a)| (d, m, a.id.clone()));
+                let claude = desk
+                    .terminals
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| self.claude_in(&t.id) == Some(state))
+                    .map(move |(t, slot)| (d, MAX_AGENTS_PER_DESK + t, slot.id.clone()));
+                agents.chain(claude)
+            })
             .collect();
-        let here = self.selected.map(|d| (d, self.active));
-        all.iter().copied().find(|p| Some(*p) > here).or(all.first().copied())
+        let open = self.shown();
+        let next = match all.iter().position(|(_, _, id)| open.contains(id)) {
+            Some(i) => all.get(i + 1),
+            None => {
+                let here = self.selected.map(|d| (d, if self.on_term { MAX_AGENTS_PER_DESK + self.term } else { self.active }));
+                all.iter().find(|(d, m, _)| Some((*d, *m)) > here)
+            }
+        };
+        next.or(all.first()).map(|(_, _, id)| id.clone())
     }
 
     /// Agents that need you, then those that are done, in desk order.
@@ -410,6 +448,7 @@ impl Hq {
                             avatar: "",
                             outfit: "",
                             accent: LAMP_STOPPED,
+                            ask: None,
                         });
                     }
                 }
@@ -431,6 +470,22 @@ impl Hq {
                         avatar: a.avatar.or(d.avatars.get(m).copied().flatten()).unwrap_or(self.office.settings.avatar).sprite_name(),
                         outfit: self.config.outfit(&a.account).sprite(),
                         accent: if m == 0 { self.accent(i) } else { theme::partner_accent(self.accent(i)) },
+                        ask: if want == State::NeedsYou { rec.ask.clone() } else { None },
+                    });
+                }
+                // Claude started by hand in a terminal here (D36).
+                for t in d.terminals.iter().filter(|t| self.claude_in(&t.id) == Some(want)) {
+                    out.push(Waiting {
+                        agent: t.id.clone(),
+                        state: want,
+                        terminal: false,
+                        title: codes_hq_model::waiting_title(&d.name(), None, want),
+                        who: format!("{} · claude", d.name()),
+                        line: None,
+                        avatar: self.office.settings.avatar.sprite_name(),
+                        outfit: Outfit::Casual.sprite(),
+                        accent: self.accent(i),
+                        ask: None,
                     });
                 }
             }
@@ -688,10 +743,19 @@ impl Hq {
         self.office.desks.get(desk).is_some_and(|d| self.starting.contains(&d.path))
     }
 
+    /// Where Add project puts new desks (D35): the open floor, or the
+    /// first with room when it is full.
+    pub fn floor_for_new_desks(&self) -> usize {
+        let n = self.floor_count();
+        (self.floor..n).chain(0..self.floor).find(|f| self.office.has_room(*f)).unwrap_or(self.floor)
+    }
+
     /// Gives each folder a desk on `floor` (the next with room when it is
-    /// full, D31) and selects the first new one (SPEC §4).
+    /// full, D31) and selects the first new one, or the first picked
+    /// folder's desk when they all had one already (SPEC §4).
     pub fn add_desks(&mut self, folders: Vec<PathBuf>, floor: usize, cx: &mut Context<Self>) {
         let mut first: Option<PathBuf> = None;
+        let existing = folders.first().cloned();
         let selected = self.selected.and_then(|d| self.office.desks.get(d)).map(|d| d.path.clone());
         for f in folders {
             let new = self.office.desk_index(&f).is_none();
@@ -700,6 +764,7 @@ impl Hq {
                 first = Some(f);
             }
         }
+        let first = first.or(existing);
         // Inserting on an earlier floor moves the desks after it.
         self.selected = selected.and_then(|p| self.office.desk_index(&p)).or(self.selected);
         self.save();
@@ -733,33 +798,6 @@ impl Hq {
         self.floor = self.floor.min(self.floor_count() - 1);
         self.save();
         cx.notify();
-    }
-
-    /// Remembers a place picked with Browse….
-    pub fn add_place(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        if self.office.add_place(path) {
-            self.save();
-            cx.notify();
-        }
-    }
-
-    pub fn remove_place(&mut self, path: &Path, cx: &mut Context<Self>) {
-        self.office.remove_place(path);
-        self.save();
-        cx.notify();
-    }
-
-    /// The places for Add projects: `config.toml` first, then Browse… ones,
-    /// less any removed with ×. Some may not exist; Add projects checks.
-    pub fn places(&self) -> Vec<PathBuf> {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-        let mut out = Vec::new();
-        for p in self.config.place_paths(&home).into_iter().chain(self.office.places.iter().cloned()) {
-            if !out.contains(&p) && !self.office.hidden_places.contains(&p) {
-                out.push(p);
-            }
-        }
-        out
     }
 
     pub fn save(&self) {
@@ -877,6 +915,7 @@ impl Hq {
                 BackendEvent::Finished { id, exit_code, .. } if hq.shell_of(&id).is_some() => hq.shell_ended(&id, exit_code, cx),
                 BackendEvent::Lost { id } if hq.shell_of(&id).is_some() => hq.shell_ended(&id, None, cx),
                 BackendEvent::Finished { id, .. } | BackendEvent::Lost { id } => hq.program_ended(&id),
+                BackendEvent::Claude { id, status } => hq.claude_status(&id, status.as_deref(), cx),
                 BackendEvent::Resync { terminals } => {
                     hq.reconcile(&terminals);
                     hq.tidy_shells(cx);
@@ -922,7 +961,7 @@ impl Hq {
         }
         self.shells.clear();
         for (id, t) in &shells {
-            self.shells.insert(id.to_string(), Shell { terminal: t.id.clone(), exit: (!t.live).then_some(t.exit_code) });
+            self.shells.insert(id.to_string(), Shell { terminal: t.id.clone(), exit: (!t.live).then_some(t.exit_code), claude: t.live.then(|| t.claude.as_deref().map(State::from_claude_status)).flatten() });
             if self.office.find_terminal(id).is_none() {
                 let d = match self.office.desk_for(&t.cwd) {
                     Some(d) => d,
@@ -1059,6 +1098,7 @@ impl Hq {
         let Some(id) = self.shell_of(terminal) else { return };
         if let Some(s) = self.shells.get_mut(&id) {
             s.exit = Some(exit);
+            s.claude = None;
         }
         let command = self.office.find_terminal(&id).and_then(|(d, t)| self.office.desks[d].terminals[t].command.clone());
         match (command, exit) {
@@ -1181,9 +1221,7 @@ impl Hq {
     fn left(&mut self, before: Vec<String>) {
         let now = self.shown_ids();
         for id in before.into_iter().filter(|id| !now.contains(id)) {
-            if let Some(rec) = self.records.get_mut(&id) {
-                *rec = next(rec, &Event::Seen);
-            }
+            self.seen(&id);
         }
     }
 
@@ -1209,11 +1247,60 @@ impl Hq {
         self.records.get(id).map(|r| r.state).unwrap_or(State::Idle)
     }
 
-    /// The most urgent state at a desk (SPEC §5).
+    /// The most urgent state at a desk (SPEC §5), Claude in its terminals included (D36).
     pub fn desk_state(&self, desk: usize) -> State {
         self.office.desks.get(desk).map_or(State::NoSession, |d| {
-            d.agents.iter().map(|a| self.agent_state(&a.id)).max_by_key(|s| s.urgency()).unwrap_or(State::NoSession)
+            d.agents
+                .iter()
+                .map(|a| self.agent_state(&a.id))
+                .chain(d.terminals.iter().filter_map(|t| self.claude_in(&t.id)))
+                .max_by_key(|s| s.urgency())
+                .unwrap_or(State::NoSession)
         })
+    }
+
+    /// The state of Claude started by hand in this terminal, if it runs there (D36).
+    pub fn claude_in(&self, terminal: &str) -> Option<State> {
+        self.shells.get(terminal)?.claude
+    }
+
+    /// Who sits at a desk, in seat order: agents with a live terminal, then
+    /// terminals running Claude started by hand (D36). The office draws two.
+    pub fn seat_ids(&self, desk: usize) -> Vec<String> {
+        let Some(d) = self.office.desks.get(desk) else { return vec![] };
+        d.agents
+            .iter()
+            .filter(|a| self.terminals.contains_key(&a.id))
+            .map(|a| a.id.clone())
+            .chain(d.terminals.iter().filter(|t| self.claude_in(&t.id).is_some()).map(|t| t.id.clone()))
+            .take(2)
+            .collect()
+    }
+
+    /// Claude Code's status in a terminal changed (D36). Moving into "needs
+    /// you" or "done" is worth telling you about, as for an agent.
+    fn claude_status(&mut self, terminal: &TerminalId, status: Option<&str>, cx: &mut Context<Self>) {
+        let Some(id) = self.shell_of(terminal) else { return };
+        let Some(shell) = self.shells.get_mut(&id) else { return };
+        let was = shell.claude;
+        shell.claude = status.map(State::from_claude_status);
+        if shell.claude != was && matches!(shell.claude, Some(State::NeedsYou | State::Done)) {
+            cx.emit(HqEvent::Alert(id));
+        }
+        cx.notify();
+    }
+
+    /// An agent, or Claude in a terminal, was on screen and no longer is:
+    /// done becomes idle (SPEC §6).
+    fn seen(&mut self, id: &str) {
+        if let Some(rec) = self.records.get_mut(id) {
+            *rec = next(rec, &Event::Seen);
+        }
+        if let Some(s) = self.shells.get_mut(id)
+            && s.claude == Some(State::Done)
+        {
+            s.claude = Some(State::Idle);
+        }
     }
 
     pub fn select(&mut self, desk: usize, cx: &mut Context<Self>) {
@@ -1222,9 +1309,7 @@ impl Hq {
         }
         // A done agent you looked at and left becomes idle (SPEC §6).
         for id in self.shown_ids() {
-            if let Some(rec) = self.records.get_mut(&id) {
-                *rec = next(rec, &Event::Seen);
-            }
+            self.seen(&id);
         }
         self.selected = Some(desk);
         self.active = 0;
@@ -1238,6 +1323,26 @@ impl Hq {
         self.floor = self.floor_of(desk);
         self.notice = None;
         self.refresh_git(cx);
+        cx.notify();
+    }
+
+    /// Yes or No from the office to an agent's permission question (E3,
+    /// D37). Its waiting hook picks the answer up and tells Claude. The
+    /// agent counts as working again at once; its next hook confirms.
+    pub fn answer(&mut self, agent: &str, allow: bool, cx: &mut Context<Self>) {
+        let Some(rec) = self.records.get_mut(agent) else { return };
+        let Some(ask) = rec.ask.take().filter(|_| rec.state == State::NeedsYou) else { return };
+        rec.state = State::Working;
+        rec.waiting = None;
+        let (paths, id) = (self.paths.clone(), agent.to_string());
+        let answer = codes_hq_model::Answer { key: ask.key, allow };
+        cx.background_executor()
+            .spawn(async move {
+                if let Err(e) = codes_hq_model::files::write_answer(&paths, &id, &answer) {
+                    log::error!("answering {id}: {e}");
+                }
+            })
+            .detach();
         cx.notify();
     }
 
@@ -1310,7 +1415,8 @@ impl Hq {
                             (true, false) => demo_entry(&name).map_or(State::Idle, |x| x.2),
                             (true, true) => second.map_or(State::Idle, |x| x.2),
                         };
-                        hq.records.insert(id, AgentRecord { state, ..Default::default() });
+                        let ask = if hq.demo && !joining && state == State::NeedsYou { demo_ask(&name) } else { None };
+                        hq.records.insert(id, AgentRecord { state, ask, ..Default::default() });
                         hq.save();
                         if hq.demo && !joining && let Some((_, acct, _)) = second {
                             // `starting` is cleared above, so the second can start now.
@@ -1362,7 +1468,7 @@ impl Hq {
                     Ok(terminal) => {
                         let d = hq.office.add_desk(path);
                         hq.office.desks[d].terminals.push(TermSlot { id: id.clone(), command, worktree });
-                        hq.shells.insert(id, Shell { terminal, exit: None });
+                        hq.shells.insert(id, Shell { terminal, exit: None, claude: None });
                         if hq.selected == Some(d) {
                             hq.term = hq.office.desks[d].terminals.len() - 1;
                             hq.on_term = !hq.split;
@@ -1400,7 +1506,7 @@ impl Hq {
             let _ = this.update(cx, |hq, cx| {
                 match result {
                     Ok(terminal) => {
-                        hq.shells.insert(id, Shell { terminal, exit: None });
+                        hq.shells.insert(id, Shell { terminal, exit: None, claude: None });
                     }
                     Err(e) => hq.notice = Some(format!("Could not run it again: {e}")),
                 }

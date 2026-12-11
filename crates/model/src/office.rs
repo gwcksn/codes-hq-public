@@ -81,11 +81,13 @@ pub struct Settings {
     pub office_collapsed: bool,
     /// A sound when an agent needs you or is done, or a command stops (D26).
     pub sounds: bool,
+    /// Idle agents leave their desks (E9). Off keeps them seated.
+    pub life: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { style: Style::ThreeD, theme: Theme::Auto, avatar: Avatar::Robot, desks_per_floor: 8, columns: None, divider: 0.38, office_collapsed: false, sounds: true }
+        Self { style: Style::ThreeD, theme: Theme::Auto, avatar: Avatar::Robot, desks_per_floor: 8, columns: None, divider: 0.38, office_collapsed: false, sounds: true, life: true }
     }
 }
 
@@ -159,12 +161,6 @@ pub struct Office {
     /// Named floors in order (D31). Never empty once loaded.
     pub floors: Vec<Floor>,
     pub settings: Settings,
-    /// Places added with Browse… in Add projects, after the ones in
-    /// `config.toml` (which is left for you to edit).
-    pub places: Vec<PathBuf>,
-    /// Places removed with × in Add projects. Kept so a place from
-    /// `config.toml` stays gone without rewriting that hand-edited file.
-    pub hidden_places: Vec<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -352,25 +348,6 @@ impl Office {
         Some(at)
     }
 
-    /// Remembers a parent folder for Add projects, showing it again if it
-    /// was removed. Returns false if nothing changed.
-    pub fn add_place(&mut self, path: PathBuf) -> bool {
-        let was_hidden = self.hidden_places.len();
-        self.hidden_places.retain(|p| *p != path);
-        if self.places.contains(&path) {
-            return was_hidden != self.hidden_places.len();
-        }
-        self.places.push(path);
-        true
-    }
-
-    /// Removes a place from Add projects. The folder is never touched.
-    pub fn remove_place(&mut self, path: &Path) {
-        self.places.retain(|p| p != path);
-        if !self.hidden_places.iter().any(|p| p == path) {
-            self.hidden_places.push(path.to_path_buf());
-        }
-    }
 
     /// The desk and seat of an agent.
     pub fn find_agent(&self, id: &str) -> Option<(usize, usize)> {
@@ -526,30 +503,13 @@ mod tests {
         assert_eq!(o.move_desk(o.desks.len() - 1, 0), None);
     }
 
-    #[test]
-    fn places_are_remembered_once() {
-        let mut o = Office::default();
-        assert!(o.add_place("/a".into()));
-        assert!(!o.add_place("/a".into()));
-        assert_eq!(o.places, vec![PathBuf::from("/a")]);
-    }
+
 
     #[test]
-    fn removed_places_stay_hidden_until_added_again() {
-        let mut o = Office::default();
-        o.add_place("/a".into());
-        o.remove_place(Path::new("/a"));
-        o.remove_place(Path::new("/from-config"));
-        assert!(o.places.is_empty());
-        assert_eq!(o.hidden_places, [PathBuf::from("/a"), PathBuf::from("/from-config")]);
-        assert!(o.add_place("/from-config".into()));
-        assert_eq!(o.hidden_places, [PathBuf::from("/a")]);
-    }
-
-    #[test]
-    fn old_office_files_without_places_load() {
-        let o: Office = serde_json::from_str(r#"{"desks":[]}"#).unwrap();
-        assert!(o.places.is_empty());
+    fn old_office_files_with_places_still_load() {
+        // Before D35 the office remembered places for Add projects.
+        let o: Office = serde_json::from_str(r#"{"desks":[],"places":["/a"],"hidden_places":["/b"]}"#).unwrap();
+        assert!(o.desks.is_empty());
     }
 
     #[test]
@@ -559,6 +519,15 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"theme":"night"}"#).unwrap();
         assert_eq!(s.theme, Theme::Night);
         assert!(!s.office_collapsed);
+    }
+
+    #[test]
+    fn office_life_is_on_in_old_files_and_off_is_remembered() {
+        let s: Settings = serde_json::from_str(r#"{"style":"pixel"}"#).unwrap();
+        assert!(s.life);
+        let off = Settings { life: false, ..Settings::default() };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
+        assert!(!back.life);
     }
 
     #[test]

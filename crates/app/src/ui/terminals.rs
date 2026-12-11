@@ -101,7 +101,10 @@ impl Root {
         let adding = hq.adding_agent || hq.adding_term || hq.on_work();
         for (t, slot) in d.terminals.iter().enumerate() {
             let on = !adding && hq.term == t && (hq.on_term || hq.split || d.agents.is_empty());
+            // Claude started here by hand shows as Claude, with its state (D36).
+            let claude = hq.claude_in(&slot.id);
             let (words, color) = run_look(hq.run_of(&slot.id), slot.command.is_some());
+            let title = if claude.is_some() { "claude".to_string() } else { slot.title() };
             let id = slot.id.clone();
             strip = strip.child(
                 tab_chip(("term", t).into(), on)
@@ -110,8 +113,13 @@ impl Root {
                         this.focus_terminal(window, cx);
                     }))
                     .child(div().font_family(FONT_MONO).text_size(px(12.)).text_color(rgb(theme::pal().term_muted)).child(">_"))
-                    .child(div().max_w(px(160.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(slot.title()))
-                    .when_some(words, |c, w| c.child(div().text_color(rgb(color)).child(w)))
+                    .child(div().max_w(px(160.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(title))
+                    .map(|c| match claude {
+                        Some(state) => c
+                            .child(div().text_color(rgb(theme::pal().term_muted)).child(theme::state_title(state)))
+                            .child(div().size(px(8.)).rounded_full().bg(rgb(theme::state_dot(state)))),
+                        None => c.when_some(words, |c, w| c.child(div().text_color(rgb(color)).child(w))),
+                    })
                     .child(
                         div()
                             .id(("close-term", t))
@@ -151,10 +159,15 @@ impl Root {
         let slot = &desk.terminals[t];
         let folder = slot.worktree.as_deref().map_or(desk.path.clone(), |w| crate::agents::worktree_dir(&desk.path, w));
         let run = hq.run_of(id);
-        let (words, color) = run_look(run, slot.command.is_some());
+        let claude = hq.claude_in(id);
+        let (words, color) = match claude {
+            Some(state) => (Some(theme::state_title(state).to_string()), theme::state_dot(state)),
+            None => run_look(run, slot.command.is_some()),
+        };
+        let title = if claude.is_some() { "claude".to_string() } else { slot.title() };
         let ended = matches!(run, Some(Run::Finished | Run::Stopped(_)));
         let (again, close) = (id.to_string(), id.to_string());
-        pane_title(badge(">_".into(), theme::pal().term_border), slot.title(), crate::add::tilde(&folder))
+        pane_title(badge(">_".into(), theme::pal().term_border), title, crate::add::tilde(&folder))
             .child(
                 div()
                     .ml_auto()

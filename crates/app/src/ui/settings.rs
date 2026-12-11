@@ -7,6 +7,7 @@
 use super::{Root, Who};
 use crate::theme::{self, FONT_TITLE, FONT_UI};
 use codes_hq_model::Outfit;
+use codes_hq_model::config::Motion;
 use codes_hq_model::office::{Avatar, Style, Theme};
 use gpui::{
     AnyElement, BorderStyle, Bounds, Context, Div, FontWeight, SharedString, Window, canvas, div, point, prelude::*, px,
@@ -182,6 +183,18 @@ impl Root {
             cx,
             |hq, v, cx| hq.set_sounds(v, cx),
         );
+        // Office life (E9).
+        let life = segmented(
+            "life",
+            [("On", true), ("Off", false)].map(|(t, v)| (t.to_string(), settings.life == v, v)),
+            cx,
+            |hq, v, cx| hq.set_life(v, cx),
+        );
+        let life_note = if self.hq.read(cx).config.motion == Motion::Reduced {
+            "Reduced motion in config.toml keeps everyone seated."
+        } else {
+            "Idle agents get coffee, nap, chat or play, and run back when work arrives."
+        };
 
         let office = section("Office")
             .child(panel().child(stacked("Style", "Changes how the office looks. Your sessions keep running.", styles)))
@@ -190,6 +203,7 @@ impl Root {
                     .child(row("Theme", theme_note, looks, false))
                     .child(row("Avatar", "For every agent without its own.", avatars, true))
                     .child(row("Floors", floors_note, manage, true))
+                    .child(row("Life", life_note, life, true))
                     .when(pixel, |p| p.child(row("Columns", "Each floor's room grows downward and scrolls.", columns, true))),
             );
         let alerts = section("Alerts").child(panel().child(row("Sounds", "When an agent needs you or is done, or a command stops.", sounds, false)));

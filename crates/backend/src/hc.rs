@@ -360,6 +360,7 @@ fn parse_event(v: &Value) -> Option<BackendEvent> {
                     reason: data["reason"].as_str().unwrap_or("exited").to_string(),
                 }),
                 "lost" => Some(BackendEvent::Lost { id }),
+                "status" => Some(BackendEvent::Claude { id, status: claude_status(&data["status"]) }),
                 _ => None,
             }
         }
@@ -377,7 +378,13 @@ fn terminal_info(t: &Value) -> Option<TerminalInfo> {
         cwd: t["cwd"].as_str().unwrap_or_default().into(),
         live: t["state"] == "live",
         exit_code: t["exit_code"].as_i64().map(|c| c as i32),
+        claude: claude_status(&t["status"]),
     })
+}
+
+/// A 7501 status (`{app, state}` or null) when Claude Code reported it.
+fn claude_status(status: &Value) -> Option<String> {
+    (status["app"] == "claude-code").then(|| status["state"].as_str().map(str::to_string)).flatten()
 }
 
 fn rpc_error(err: &Value) -> Error {
@@ -515,6 +522,20 @@ mod tests {
         assert_eq!(terminals[0].id.0, "t3");
         assert!(terminals[0].live);
         assert_eq!(terminals[0].labels["app"], "codes-hq");
+    }
+
+    #[test]
+    fn claude_status_events() {
+        let ev = |status: Value| json!({"method":"event","params":{"seq":1,"type":"status","terminal":"t2","data":{"status":status,"records":{},"reported":true}}});
+        let id = TerminalId("t2".into());
+        assert_eq!(
+            parse_event(&ev(json!({"app":"claude-code","state":"working"}))),
+            Some(BackendEvent::Claude { id: id.clone(), status: Some("working".into()) })
+        );
+        assert_eq!(parse_event(&ev(Value::Null)), Some(BackendEvent::Claude { id: id.clone(), status: None }));
+        assert_eq!(parse_event(&ev(json!({"app":"other","state":"working"}))), Some(BackendEvent::Claude { id, status: None }));
+        let t = json!({"address":"t3","state":"live","cwd":"/a","status":{"app":"claude-code","state":"idle"}});
+        assert_eq!(terminal_info(&t).unwrap().claude.as_deref(), Some("idle"));
     }
 
     #[test]

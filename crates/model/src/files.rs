@@ -1,6 +1,6 @@
 //! Writing files so a reader never sees half of one, and the agent files.
 
-use crate::{AgentRecord, Paths, paths::valid_agent_id};
+use crate::{AgentRecord, Answer, Paths, paths::valid_agent_id};
 use std::io::Write;
 use std::path::Path;
 
@@ -37,6 +37,30 @@ pub fn write_agent(paths: &Paths, id: &str, rec: &AgentRecord) -> std::io::Resul
     }
     let bytes = serde_json::to_vec_pretty(rec).map_err(std::io::Error::other)?;
     write_atomic(&paths.agent_file(id), &bytes)
+}
+
+/// The office's answer for an agent (E3), if there is one.
+pub fn read_answer(paths: &Paths, id: &str) -> Option<Answer> {
+    if !valid_agent_id(id) {
+        return None;
+    }
+    serde_json::from_slice(&std::fs::read(paths.answer_file(id)).ok()?).ok()
+}
+
+/// Leaves an answer for the agent's waiting `PermissionRequest` hook (E3).
+pub fn write_answer(paths: &Paths, id: &str, answer: &Answer) -> std::io::Result<()> {
+    if !valid_agent_id(id) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "bad agent id"));
+    }
+    std::fs::create_dir_all(paths.answers_dir())?;
+    let bytes = serde_json::to_vec(answer).map_err(std::io::Error::other)?;
+    write_atomic(&paths.answer_file(id), &bytes)
+}
+
+pub fn remove_answer(paths: &Paths, id: &str) {
+    if valid_agent_id(id) {
+        let _ = std::fs::remove_file(paths.answer_file(id));
+    }
 }
 
 /// An agent id from a file name such as `a7f3c2.json`.
@@ -85,5 +109,17 @@ mod tests {
         assert_eq!(agent_id_of(Path::new("/a/abc123.json")).as_deref(), Some("abc123"));
         assert_eq!(agent_id_of(Path::new("/a/.abc123.json.5.tmp")), None);
         assert_eq!(agent_id_of(Path::new("/a/abc123.lock")), None);
+    }
+
+    #[test]
+    fn answers_are_written_read_and_removed() {
+        let paths = Paths::under(&temp_dir("answers"));
+        assert_eq!(read_answer(&paths, "a1"), None);
+        let a = Answer { key: "5-9".into(), allow: true };
+        write_answer(&paths, "a1", &a).unwrap();
+        assert_eq!(read_answer(&paths, "a1"), Some(a));
+        remove_answer(&paths, "a1");
+        assert_eq!(read_answer(&paths, "a1"), None);
+        assert!(write_answer(&paths, "../x", &Answer { key: String::new(), allow: true }).is_err());
     }
 }

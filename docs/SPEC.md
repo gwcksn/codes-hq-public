@@ -39,13 +39,13 @@ Sizes are logical pixels at 1440×900 unless noted. Exact values live in `design
 
 An empty room with a coffee corner. A card says "Your office is empty" / "Add a project to give it a desk." with **Add project**. The terminal side says "Terminals open here once you add a project." The waiting bar is hidden.
 
-## 4. Add projects (`02-add-projects.png`)
+## 4. Add project (D35)
 
-- A dialog listing the folders inside a place. The places are remembered parent folders, such as `~/Codes` and `~/Projects`, from `config.toml` or, when it names none, the usual ones that exist (D25). **Browse…** adds another place; **×** on a place forgets it.
-- Tick one or more. Folders that already have a desk are ticked, disabled and say "Has a desk".
-- The button reads "Add desk" or "Add 3 desks", and is disabled with nothing ticked.
-- Hidden folders are left out. A place itself can't be ticked.
-- Afterwards the first new desk is selected and its floor is shown.
+- **Add project** (or Ctrl+Shift+A) opens the desktop's folder picker, like "Open Folder" in VS Code. One or more folders can be picked; there is no dialog of our own (`02-add-projects.png` shows the old one).
+- Each folder picked gets an empty desk on the open floor, or the next floor with room, or a new floor (D31).
+- A folder that already has a desk gets no second one; its desk is selected.
+- Afterwards the first new desk is selected and its floor is shown. Cancelling changes nothing.
+- If the picker can't open (no xdg portal), a notice says so.
 
 ## 5. Desks
 
@@ -98,7 +98,8 @@ An empty room with a coffee corner. A card says "Your office is empty" / "Add a 
   - **Run**: empty opens your shell (`$SHELL`); a command, such as `flutter run`, runs through your login shell.
 - **Enter** or **Open** starts it; **Esc** or **Cancel** goes back.
 - Each terminal gets a tab after the agents': `>_`, the command (or "Terminal"), how it's doing, and **×**. At most three per desk; they never take an agent's seat.
-- A terminal isn't an agent: no character, no hooks, no agent states. What it shows comes only from herdr-core: running, or ended with an exit code.
+- A terminal isn't an agent: no hooks, no agent states. What it shows comes only from herdr-core: running, or ended with an exit code.
+- **Claude started by hand in a terminal (D36):** while Claude Code runs in one of a desk's terminals (you typed `claude` in the shell), a character sits at the desk for it, after the desk's agents (two at most), with the default avatar in the casual outfit. Its state is Claude's own status report through herdr-core: working, idle, done, or "blocked" as needs you. It counts in the header, the desk's colour, the waiting bar and the alerts like an agent; done becomes idle once you've looked, and clicking it opens that terminal's tab. Meanwhile the tab and the pane's title row say `>_ claude Done ●` (its state and dot, like an agent tab) instead of "Terminal", and the waiting bar says "bakery · claude". When Claude exits (or is killed) the character leaves and the shell stays. Without hooks there is no "needs you" detail line.
   - A command shows **Running**, **Finished** (exit 0) or **Stopped · exit N** (anything else).
   - A shell you leave with `exit` closes its tab.
 - The pane's title row shows the command, its folder, its state, **Run again** (a command that ended) and **Close**.
@@ -142,6 +143,9 @@ Under the office (D22): agents that need you first, then commands that stopped, 
 - a state word in its colour: **Needs you**, **Done** or **Stopped** (darker in Evening so it reads on the peach sky);
 - after "·", in muted text, what it wants to run or the task, cut short.
 
+- **Answer from the office (E3, D37):** a permission question with a yes/no answer (a command, a file edit, a fetch) gets buttons after its line. A short one (one line, at most 60 characters) reads `· Run npm test?` with **Yes** (orange) and **No**. A longer one gets **Show all** first: the line becomes `· Run this?` and the whole command shows in a dark card under it, with **Yes, run it** and **No**; Yes is never offered for a command you haven't seen whole. Yes allows it this once; No tells Claude "Declined from Codes HQ." Any other question (Claude asking you something, a plan to approve, an error) gets **Open**, which opens the desk. Answering in the terminal still works and wins if it comes first.
+- In the folded rail, a face with such a question opens a card beside it (320 px): "kite needs you", "Run this command?", the whole command, **Yes, run it**, **No** and **Open desk**. A click outside closes it. Other faces open the desk as before.
+
 A row lights up on hover. Clicking an item selects that agent, switches floor and scrolls to it. With nothing waiting it shows one row, `> Nobody is waiting for you` with a block cursor. Notifications keep the long title ("bakery agent 2 needs you").
 
 ## 10. Office size
@@ -167,7 +171,7 @@ A row lights up on hover. Clicking an item selects that agent, switches floor an
   - Clicking a desk asks where it goes: the other floors, a full one greyed out.
   - **Removing a floor never removes a desk.** An empty floor goes at once. One with desks asks "Remove Freelance? Move its 2 desks to:" the other floors (one without room greyed out) or **Keep floor**. The last floor can't be removed.
 - **Under the desk's name,** after its state: its floor with ▾. The menu "Move this desk to" lists the floors (✓ on its own, full ones greyed out) and Manage floors.
-- **Add projects** asks which floor when there is more than one: the open one, or the first with room. A full one can't be picked; folders that don't fit go to the next floor with room, or a new floor.
+- **Add project** puts new desks on the open floor, or the first with room (D35); folders that don't fit go to the next floor with room, or a new floor. Move a desk from its header afterwards.
 - **An empty floor** shows "Work is empty", "Add a project here, or move a desk from another floor.", with **Add project** and **Move a desk** (which opens Manage floors).
 - **The folded rail** (D21) lists each floor's desks under its name, numbered straight through.
 - Moving or renaming never touches a session or a folder.
@@ -176,13 +180,14 @@ Where there is a free cell, a dashed tile with **+** adds a project.
 
 ## 11. Settings (`07-settings-3d.png`, `08-settings-pixel.png`)
 
-A page in place of the office (D33); the terminal stays on the right. The gear, the rail's gear or **Ctrl+Shift+,** opens it; **←** or **Esc** closes it. If the office is folded, the page shows while it is open and the rail comes back after. The previews show the old modal; the options are the same, grouped as **Office** (style, theme, avatar, floors, columns) and **Alerts** (sounds), and sized like the office header.
+A page in place of the office (D33); the terminal stays on the right. The gear, the rail's gear or **Ctrl+Shift+,** opens it; **←** or **Esc** closes it. If the office is folded, the page shows while it is open and the rail comes back after. The previews show the old modal; the options are the same, grouped as **Office** (style, theme, avatar, floors, life, columns) and **Alerts** (sounds), and sized like the office header.
 
 1. **Office style:** 3D or pixel art. Switches at once and never touches sessions.
 2. **Office theme (D20):** **Auto** (follows Omarchy's light or dark theme and switches with it), **Evening** or **Night**. The whole window changes, terminal included; sessions and the terminal's contents don't.
 3. **Avatar:** the default for agents without their own.
-4. **Floors:** how many, and **Manage floors** (§10a). In pixel art also **Columns**.
-5. **Sounds (D26):** On or Off.
+4. **Floors:** how many, and **Manage floors** (§10a).
+5. **Life (E9):** On or Off. On, idle agents leave their desks (D32); Off keeps everyone seated. With `motion = "reduced"` in `config.toml` they stay seated either way, and the note says so. In pixel art **Columns** comes after it.
+6. **Sounds (D26):** On or Off.
 
 All settings are saved.
 

@@ -54,7 +54,7 @@ cargo build --release -p codes-hq -p codes-hq-hook   # the app needs its hook ne
 
 ## First run
 
-Start **Codes HQ** from the launcher, or run `codes-hq [folder]`. Click **Add project** to give your project folders desks, then pick a desk and start an agent.
+Start **Codes HQ** from the launcher, or run `codes-hq [folder]`. Click **Add project** and pick one or more folders to give them desks, then pick a desk and start an agent.
 
 To look around without starting real agents:
 
@@ -96,7 +96,7 @@ env = { CLAUDE_CONFIG_DIR = "/home/you/.claude-work" }
 outfit = "tie"           # "casual" or "tie"; left out, accounts take turns
 ```
 
-The file also has the folders **Add projects** suggests (`places`), the terminal font and size, and `motion = "reduced"` to stop the animation. Everything else (office style, theme, avatars, sounds) is in the app's Settings.
+The file also has the terminal font and size, and `motion = "reduced"` to stop the animation. Everything else (office style, theme, avatars, sounds) is in the app's Settings.
 
 ## How it works, and what it touches
 

@@ -28,6 +28,18 @@ impl State {
         }
     }
 
+    /// Claude Code's own status word (OSC 7501, through herdr-core) as a
+    /// state, for Claude started by hand in a desk's terminal (D36). It has
+    /// no hooks, so "blocked" is the only way it says it needs you.
+    pub fn from_claude_status(word: &str) -> State {
+        match word {
+            "working" => State::Working,
+            "blocked" => State::NeedsYou,
+            "done" => State::Done,
+            _ => State::Idle,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             State::NoSession => "no session",
@@ -51,9 +63,77 @@ pub struct AgentRecord {
     pub waiting: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// While "needs you": a yes/no permission question the office can
+    /// answer (E3, D37). Gone as soon as it isn't waiting any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<Ask>,
     /// When the last hook event was applied, in ms since the epoch.
     #[serde(default)]
     pub updated_ms: u64,
+}
+
+/// A permission question with a yes/no answer (E3, D37): "Run npm test?".
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ask {
+    /// One per question: the hook sets it (start time and process id), and
+    /// an answer counts only with the same key.
+    pub key: String,
+    /// "Run", "Edit", "Write", "Fetch", "Search for" or "Use <tool>".
+    pub verb: String,
+    /// What it runs or touches, whole: never cut short (E3).
+    pub full: String,
+}
+
+/// Longer than this and the office doesn't offer Yes: open the desk.
+pub const MAX_ASK: usize = 8000;
+
+/// Tools whose question isn't a yes/no: Claude asks you something, or
+/// wants a plan approved. They open the desk.
+const NOT_YES_NO: &[&str] = &["AskUserQuestion", "ExitPlanMode"];
+
+impl Ask {
+    /// The question for a `PermissionRequest`, or `None` when the office
+    /// shouldn't answer it. The key is left empty for the hook to fill.
+    pub fn of(tool: &str, input: Option<&Value>) -> Option<Self> {
+        if NOT_YES_NO.contains(&tool) {
+            return None;
+        }
+        let input = input?;
+        let s = |k: &str| input.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+        let (verb, full) = match tool {
+            "Bash" => ("Run".to_string(), s("command")?.to_string()),
+            "Edit" | "MultiEdit" | "NotebookEdit" => ("Edit".to_string(), s("file_path").or(s("notebook_path"))?.to_string()),
+            "Write" => ("Write".to_string(), s("file_path")?.to_string()),
+            "WebFetch" => ("Fetch".to_string(), s("url")?.to_string()),
+            "WebSearch" => ("Search for".to_string(), s("query")?.to_string()),
+            _ => (format!("Use {tool}"), serde_json::to_string(input).ok()?),
+        };
+        (full.chars().count() <= MAX_ASK).then(|| Ask { key: String::new(), verb, full })
+    }
+
+    /// Fits on the waiting line: one line of at most 60 characters (E3).
+    pub fn is_short(&self) -> bool {
+        !self.full.contains('\n') && self.full.chars().count() <= 60
+    }
+}
+
+/// The office's answer to one question: `answers/<agent>.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answer {
+    pub key: String,
+    pub allow: bool,
+}
+
+impl Answer {
+    /// What the `PermissionRequest` hook prints for Claude Code.
+    pub fn hook_output(&self) -> String {
+        let decision = if self.allow {
+            serde_json::json!({"behavior": "allow"})
+        } else {
+            serde_json::json!({"behavior": "deny", "message": "Declined from Codes HQ."})
+        };
+        serde_json::json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}).to_string()
+    }
 }
 
 /// One Claude Code hook call, reduced to what the rules need.
@@ -72,7 +152,7 @@ pub enum HookKind {
     UserPromptSubmit { prompt: String },
     /// `PostToolUse` or `PostToolUseFailure`.
     ToolDone,
-    PermissionRequest { tool: String, detail: Option<String> },
+    PermissionRequest { tool: String, detail: Option<String>, ask: Option<Ask> },
     /// `permission_prompt`, `agent_needs_input` or `elicitation_dialog`.
     NeedsInput { message: Option<String> },
     /// `Notification` with `idle_prompt`.
@@ -126,7 +206,9 @@ impl HookEvent {
                     .iter()
                     .find_map(|k| input?.get(*k)?.as_str())
                     .map(first_line);
-                HookKind::PermissionRequest { tool: s("tool_name").unwrap_or("a tool").to_string(), detail }
+                let tool = s("tool_name").unwrap_or("a tool").to_string();
+                let ask = Ask::of(&tool, input);
+                HookKind::PermissionRequest { tool, detail, ask }
             }
             "Notification" => match s("notification_type")? {
                 "permission_prompt" | "agent_needs_input" | "elicitation_dialog" => {
@@ -206,8 +288,9 @@ pub fn next(rec: &AgentRecord, event: &Event) -> AgentRecord {
                         out.waiting = None;
                     }
                 }
-                HookKind::PermissionRequest { tool, detail } => {
+                HookKind::PermissionRequest { tool, detail, ask } => {
                     out.state = State::NeedsYou;
+                    out.ask.clone_from(ask);
                     out.waiting = Some(match detail {
                         Some(d) => clip(&format!("{tool}: {d}")),
                         None => tool.clone(),
@@ -233,6 +316,7 @@ pub fn next(rec: &AgentRecord, event: &Event) -> AgentRecord {
                 HookKind::StopFailure { error } => {
                     out.state = State::NeedsYou;
                     out.waiting = Some(error.clone());
+                    out.ask = None;
                 }
                 HookKind::SessionEnd { reason } => {
                     // /clear and /resume start a new session in the same
@@ -244,6 +328,10 @@ pub fn next(rec: &AgentRecord, event: &Event) -> AgentRecord {
                 }
             }
         }
+    }
+    // A question only stands while it waits for you (E3).
+    if out.state != State::NeedsYou {
+        out.ask = None;
     }
     out
 }
@@ -494,6 +582,7 @@ mod tests {
             task: Some("Fix it".into()),
             waiting: Some("Bash: ls".into()),
             session_id: Some("s".into()),
+            ask: Some(Ask { key: "1-2".into(), verb: "Run".into(), full: "ls".into() }),
             updated_ms: 42,
         };
         let text = serde_json::to_string(&r).unwrap();
@@ -506,5 +595,74 @@ mod tests {
         let mut v = [State::Idle, State::NeedsYou, State::NoSession, State::Done, State::Working];
         v.sort_by_key(|s| std::cmp::Reverse(s.urgency()));
         assert_eq!(v, [State::NeedsYou, State::Done, State::Working, State::Idle, State::NoSession]);
+    }
+
+    #[test]
+    fn claude_status_words() {
+        assert_eq!(State::from_claude_status("working"), State::Working);
+        assert_eq!(State::from_claude_status("blocked"), State::NeedsYou);
+        assert_eq!(State::from_claude_status("done"), State::Done);
+        assert_eq!(State::from_claude_status("idle"), State::Idle);
+        assert_eq!(State::from_claude_status("something-new"), State::Idle);
+    }
+
+    // E3: which permission questions the office may answer, and when they go.
+    #[test]
+    fn a_command_question_can_be_answered_until_it_moves_on() {
+        let ev = hook(json!({"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"npm test"}}));
+        let r = after(State::Working, &ev);
+        let ask = r.ask.clone().expect("a yes/no question");
+        assert_eq!((ask.verb.as_str(), ask.full.as_str(), ask.is_short()), ("Run", "npm test", true));
+        // Answered (in the terminal or the office): the tool runs.
+        let done = hook(json!({"hook_event_name":"PostToolUse","tool_name":"Bash"}));
+        assert_eq!(next(&r, &done).ask, None);
+        // You typed in the terminal.
+        assert_eq!(next(&r, &Event::Typed).ask, None);
+        // The program ended.
+        assert_eq!(next(&r, &Event::Finished).ask, None);
+        // A permission_prompt notification after it keeps the question.
+        let note = hook(json!({"hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission"}));
+        assert_eq!(next(&r, &note).ask, r.ask);
+    }
+
+    #[test]
+    fn long_commands_are_kept_whole() {
+        let cmd = format!("npm run migrate -- {}\necho done", "x".repeat(300));
+        let ev = hook(json!({"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":cmd}}));
+        let ask = after(State::Working, &ev).ask.unwrap();
+        assert_eq!(ask.full, cmd);
+        assert!(!ask.is_short());
+        let huge = "y".repeat(MAX_ASK + 1);
+        assert_eq!(Ask::of("Bash", Some(&json!({"command": huge}))), None);
+    }
+
+    #[test]
+    fn questions_and_plans_open_the_desk() {
+        for tool in ["AskUserQuestion", "ExitPlanMode"] {
+            let ev = hook(json!({"hook_event_name":"PermissionRequest","tool_name":tool,"tool_input":{"questions":[]}}));
+            let r = after(State::Working, &ev);
+            assert_eq!((r.state, r.ask), (State::NeedsYou, None), "{tool}");
+        }
+        assert_eq!(Ask::of("Bash", None), None);
+        assert_eq!(Ask::of("Bash", Some(&json!({"command": "  "}))), None);
+    }
+
+    #[test]
+    fn other_tools_say_what_they_touch() {
+        let ask = |tool: &str, input: Value| Ask::of(tool, Some(&input)).map(|a| (a.verb, a.full));
+        assert_eq!(ask("Edit", json!({"file_path":"src/a.rs"})), Some(("Edit".into(), "src/a.rs".into())));
+        assert_eq!(ask("Write", json!({"file_path":"b.md"})), Some(("Write".into(), "b.md".into())));
+        assert_eq!(ask("WebFetch", json!({"url":"https://x.dev"})), Some(("Fetch".into(), "https://x.dev".into())));
+        assert_eq!(ask("mcp__db__query", json!({"sql":"select 1"})), Some(("Use mcp__db__query".into(), r#"{"sql":"select 1"}"#.into())));
+    }
+
+    #[test]
+    fn answers_become_hook_output() {
+        let yes: Value = serde_json::from_str(&Answer { key: "k".into(), allow: true }.hook_output()).unwrap();
+        assert_eq!(yes["hookSpecificOutput"]["hookEventName"], "PermissionRequest");
+        assert_eq!(yes["hookSpecificOutput"]["decision"]["behavior"], "allow");
+        let no: Value = serde_json::from_str(&Answer { key: "k".into(), allow: false }.hook_output()).unwrap();
+        assert_eq!(no["hookSpecificOutput"]["decision"]["behavior"], "deny");
+        assert!(no["hookSpecificOutput"]["decision"]["message"].is_string());
     }
 }

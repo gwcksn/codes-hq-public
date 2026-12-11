@@ -108,7 +108,7 @@ impl Root {
         // GPUI keeps a shown tooltip until the mouse moves, even under a
         // dialog's backdrop. Leaving the tooltips off while one is open
         // makes GPUI drop it at once.
-        let tips = !(self.settings_open || self.floors_open || self.dress.is_some() || self.add.is_some());
+        let tips = !(self.settings_open || self.floors_open || self.dress.is_some());
         let with_tip = move |title: SharedString, line: Option<String>, d: gpui::Stateful<Div>| {
             if tips { d.tooltip(tip(stack, title, line)) } else { d }
         };
@@ -186,6 +186,9 @@ impl Root {
         }
         for w in waiting {
             let agent = w.agent.clone();
+            // A question the office can answer opens its card; anything else opens the desk (E3).
+            let asks = w.ask.is_some();
+            let card = w.ask.as_ref().filter(|_| self.ask_pop.as_deref() == Some(w.agent.as_str())).map(|ask| self.rail_card(&w.agent, &w.title, ask, stack, cx));
             faces = faces.child(
                 div()
                     .id(SharedString::from(format!("rail-wait-{}", w.agent)))
@@ -197,8 +200,17 @@ impl Root {
                     .justify_center()
                     .cursor_pointer()
                     .child(self.ring_face(&w, 36., reduced, cx))
-                    .map(|c| with_tip(w.title.clone().into(), w.line.clone(), c))
-                    .on_click(cx.listener(move |this, _, window, cx| this.open_agent(&agent, window, cx))),
+                    .when(card.is_none(), |c| with_tip(w.title.clone().into(), w.line.clone(), c))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if asks {
+                            // Opens only: a click outside the card (this face too) closes it.
+                            this.ask_pop = Some(agent.clone());
+                            cx.notify();
+                        } else {
+                            this.open_agent(&agent, window, cx);
+                        }
+                    }))
+                    .children(card),
             );
         }
 

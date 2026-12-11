@@ -49,6 +49,10 @@ pub struct TerminalInfo {
     /// The program is still running.
     pub live: bool,
     pub exit_code: Option<i32>,
+    /// Claude Code's own status word (`idle`, `working`, `done`, `blocked`, …)
+    /// while it runs in this terminal, from its OSC 7501 reports. `None`
+    /// when nothing, or another program, reported (D36).
+    pub claude: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +61,10 @@ pub enum BackendEvent {
     Finished { id: TerminalId, exit_code: Option<i32>, reason: String },
     /// The program was lost (its holder died); herdr-core may restart it.
     Lost { id: TerminalId },
+    /// Claude Code's status in a terminal changed (D36): its word, or `None`
+    /// once it stopped reporting (it exited, or was killed). herdr-core
+    /// clears the status when the program goes.
+    Claude { id: TerminalId, status: Option<String> },
     /// The connection to herdr-core broke. Attachments were closed.
     Disconnected,
     /// Connected again, or events were missed. `terminals` is the fresh

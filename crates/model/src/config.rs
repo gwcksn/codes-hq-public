@@ -3,7 +3,7 @@
 use crate::files::write_atomic;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
@@ -68,34 +68,15 @@ pub struct Config {
     pub accounts: BTreeMap<String, Account>,
     #[serde(default)]
     pub terminal: TerminalConfig,
-    /// Parent folders shown in Add projects. `~` is allowed. Left out,
-    /// the usual ones are suggested ([`SUGGESTED_PLACES`]).
-    #[serde(default)]
-    pub places: Option<Vec<String>>,
     #[serde(default)]
     pub motion: Motion,
-    /// Idle agents walk around the office (E9). Off keeps them at their desks.
-    #[serde(default = "yes")]
-    pub life: bool,
-}
-
-fn yes() -> bool {
-    true
 }
 
 /// What a new config file says. Comments help whoever edits it by hand.
 pub const DEFAULT_TEXT: &str = r#"# Codes HQ settings. Edit by hand; the app reads this at start.
 
-# Parent folders listed in "Add projects". Left out, the app lists the usual
-# ones that exist (~/Code, ~/Projects, ~/src, …). Browse… adds more.
-# places = ["~/Code", "~/Projects"]
-
 # "full" or "reduced" (first frame only, no floating symbols).
 motion = "full"
-
-# Idle agents leave their desks for coffee, a nap, a chat, the plants or a
-# game, and run back when work arrives. false keeps them at their desks.
-life = true
 
 # Each account is one way to start Claude Code. With more than one, a new
 # agent asks which to use. `outfit` is "casual" or "tie"; left out, accounts
@@ -116,10 +97,6 @@ command = ["claude"]
 font = "Lilex"
 size = 12
 "#;
-
-/// Places offered when `config.toml` names none. Only those that exist are shown.
-pub const SUGGESTED_PLACES: &[&str] =
-    &["~/Code", "~/code", "~/Codes", "~/codes", "~/Projects", "~/projects", "~/src", "~/dev", "~/Developer", "~/repos"];
 
 impl Default for Config {
     fn default() -> Self {
@@ -149,20 +126,6 @@ impl Config {
         }
     }
 
-    /// `places` (or the suggested ones) with `~` expanded. They may not exist.
-    pub fn place_paths(&self, home: &Path) -> Vec<PathBuf> {
-        let suggested = || SUGGESTED_PLACES.iter().map(|p| p.to_string()).collect::<Vec<_>>();
-        self.places
-            .clone()
-            .unwrap_or_else(suggested)
-            .iter()
-            .map(|p| match p.strip_prefix("~/") {
-                Some(rest) => home.join(rest),
-                None if p == "~" => home.to_path_buf(),
-                None => PathBuf::from(p),
-            })
-            .collect()
-    }
 }
 
 #[cfg(test)]
@@ -204,7 +167,6 @@ env = { CLAUDE_CONFIG_DIR = "/home/g/.claude-work" }
         let c = Config::load_or_create(&file).unwrap();
         assert_eq!(c.accounts["cwork"].env["CLAUDE_CONFIG_DIR"], "/home/g/.claude-work");
         assert_eq!(c.terminal, TerminalConfig::default());
-        assert!(c.places.is_none());
     }
 
     #[test]
@@ -238,23 +200,5 @@ outfit = "tie"
         assert!(Config::load_or_create(&file).is_err());
     }
 
-    #[test]
-    fn places_expand_home() {
-        let c: Config = toml::from_str("accounts = {}\nplaces = [\"~/Codes\", \"~\", \"/srv/x\"]").unwrap();
-        assert_eq!(
-            c.place_paths(Path::new("/home/g")),
-            [PathBuf::from("/home/g/Codes"), PathBuf::from("/home/g"), PathBuf::from("/srv/x")]
-        );
-    }
 
-    #[test]
-    fn no_places_means_the_suggested_ones() {
-        let c = Config::default();
-        assert!(c.places.is_none());
-        let paths = c.place_paths(Path::new("/home/g"));
-        assert_eq!(paths.len(), SUGGESTED_PLACES.len());
-        assert!(paths.contains(&PathBuf::from("/home/g/Projects")));
-        let none: Config = toml::from_str("accounts = {}\nplaces = []").unwrap();
-        assert!(none.place_paths(Path::new("/home/g")).is_empty());
-    }
 }

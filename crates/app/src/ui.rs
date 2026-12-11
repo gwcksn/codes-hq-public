@@ -1,6 +1,7 @@
 //! The window: office on the left, the selected agent's terminal on the
 //! right (or below, under 900 px), with a divider between (SPEC §1).
 
+mod answer;
 mod dialogs;
 mod floors;
 mod rail;
@@ -10,13 +11,12 @@ pub mod work;
 
 use dialogs::Who;
 
-use crate::add::{AddProjects, Close};
 use crate::hq::{Connection, DeskView, Hq, HqEvent};
 use crate::office::{OfficeEvent, OfficeView};
 use crate::term::{TermEvent, TermView};
 use crate::theme::{self, FONT_MONO, FONT_TERM_UI, FONT_TITLE, FONT_UI};
 use codes_hq_model::{Outfit, State};
-use gpui::{
+use gpui::{PathPromptOptions, 
     AnyElement, Context, CursorStyle, Entity, FontWeight, MouseButton, MouseMoveEvent, SharedString,
     StyleRefinement, Subscription, Window, canvas, div, prelude::*, px, relative, rgb,
 };
@@ -46,7 +46,8 @@ pub struct Root {
     /// Changes and Files (E1, E2).
     work: Entity<work::WorkView>,
     /// The Add projects dialog, while open.
-    add: Option<(Entity<AddProjects>, Subscription)>,
+    /// The folder picker for Add project is open (D35).
+    picking: bool,
     /// The divider is being dragged.
     dragging: bool,
     /// The left button went down on the top bar: the next mouse move hands
@@ -60,6 +61,10 @@ pub struct Root {
     floors_open: bool,
     /// The "Work ▾" menu in the desk header is open.
     floor_menu: bool,
+    /// The agent whose long question shows whole under its waiting line (E3).
+    ask_open: Option<String>,
+    /// The agent whose question card is open beside the rail (E3).
+    ask_pop: Option<String>,
     floor_ask: floors::FloorAsk,
     floor_field: Option<floors::FloorField>,
     floor_text: String,
@@ -121,13 +126,15 @@ impl Root {
             term_size,
             work,
             office,
-            add: None,
+            picking: false,
             dragging: false,
             window_grab: false,
             settings_open: false,
             dress: None,
             floors_open: false,
             floor_menu: false,
+            ask_open: None,
+            ask_pop: None,
             floor_ask: Default::default(),
             floor_field: None,
             floor_text: String::new(),
@@ -268,8 +275,8 @@ impl Root {
         };
         match ev.keystroke.key.to_lowercase().as_str() {
             "n" => {
-                let Some((d, s)) = self.hq.read(cx).next_in(State::NeedsYou) else { return cx.stop_propagation() };
-                self.office_event(&OfficeEvent::PickAgent(d, s), window, cx);
+                let Some(id) = self.hq.read(cx).next_in(State::NeedsYou) else { return cx.stop_propagation() };
+                self.open_agent(&id, window, cx);
             }
             k @ ("up" | "down") if n > 0 => {
                 let d = match (selected, k) {
@@ -305,6 +312,7 @@ impl Root {
             OfficeEvent::Floors => return self.open_floors(window, cx),
             OfficeEvent::Pick(desk) => self.hq.update(cx, |hq, cx| hq.select(desk, cx)),
             OfficeEvent::PickAgent(desk, m) => self.hq.update(cx, |hq, cx| hq.select_agent(desk, m, cx)),
+            OfficeEvent::OpenTerm(desk, t) => self.hq.update(cx, |hq, cx| hq.select_term(desk, t, cx)),
             OfficeEvent::Quick(desk) => self.hq.update(cx, |hq, cx| {
                 hq.select(desk, cx);
                 // + starts the last account straight away, else the chooser shows (SPEC §5).
@@ -318,19 +326,33 @@ impl Root {
         self.focus_terminal(window, cx);
     }
 
+    /// Add project (D35): the desktop's folder picker (xdg portal); each
+    /// folder picked gets a desk on the open floor.
     fn open_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.add.is_some() {
+        if self.picking {
             return;
         }
-        let hq = self.hq.clone();
-        let view = cx.new(|cx| AddProjects::new(hq, window, cx));
-        let sub = cx.subscribe_in(&view, window, |this, _, _: &Close, window, cx| {
-            this.add = None;
-            this.focus_terminal(window, cx);
-            cx.notify();
-        });
-        self.add = Some((view, sub));
-        cx.notify();
+        self.picking = true;
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some("Add desk".into()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = rx.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.picking = false;
+                match answer {
+                    Ok(Ok(Some(folders))) if !folders.is_empty() => this.hq.update(cx, |hq, cx| {
+                        let floor = hq.floor_for_new_desks();
+                        hq.add_desks(folders, floor, cx);
+                    }),
+                    Ok(Err(e)) => this.hq.update(cx, |hq, cx| {
+                        hq.notice = Some(format!("The folder picker didn't open: {e}"));
+                        cx.notify();
+                    }),
+                    _ => {}
+                }
+                this.focus_terminal(window, cx);
+            });
+        })
+        .detach();
     }
 
     /// Puts the keyboard in the open agent's terminal.
@@ -367,6 +389,8 @@ impl Root {
                     agents.push((i, st));
                 }
             }
+            // Claude started by hand in a terminal counts too (D36).
+            agents.extend(d.terminals.iter().filter_map(|t| hq.claude_in(&t.id)).map(|st| (i, st)));
         }
         let mut chips = div().flex().flex_wrap().items_center().gap(px(6.));
         let pal = theme::pal();
@@ -382,7 +406,7 @@ impl Root {
             }
             let label = format!("{} {}", desks.len(), if desks.len() == 1 { one } else { many });
             // Clicking jumps to the next agent in that state.
-            let next = hq.next_in(state).unwrap_or((desks[0], 0));
+            let (next, first) = (hq.next_in(state), desks[0]);
             chips = chips.child(
                 div()
                     .id(SharedString::from(format!("chip-{one}")))
@@ -397,7 +421,10 @@ impl Root {
                     .text_size(px(13.))
                     .text_color(rgb(fg))
                     .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, window, cx| this.office_event(&OfficeEvent::PickAgent(next.0, next.1), window, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| match &next {
+                        Some(id) => this.open_agent(id, window, cx),
+                        None => this.office_event(&OfficeEvent::Pick(first), window, cx),
+                    }))
                     .child(div().size(px(8.)).rounded_full().bg(rgb(theme::state_dot(state))))
                     .child(label),
             );
@@ -531,6 +558,42 @@ impl Root {
             let color = if theme::look() == theme::Look::Evening { theme::blend(color, theme::INK, 0.5) } else { color };
             let agent = w.agent.clone();
             let face = self.ring_face(&w, 22., reduced, cx);
+            // A question the office can answer (E3): its own words and buttons.
+            let opened = self.ask_open.as_deref() == Some(w.agent.as_str());
+            let line = match &w.ask {
+                Some(ask) if opened && !ask.is_short() => Some(format!("{} this?", ask.verb)),
+                Some(ask) => Some(answer::line_question(ask)),
+                None => w.line.clone(),
+            };
+            let buttons = match &w.ask {
+                Some(ask) => self.line_buttons(&w.agent, Some(ask), cx),
+                // Any other question opens the desk.
+                None if w.state == State::NeedsYou && !w.terminal => {
+                    let open = w.agent.clone();
+                    Some(div().flex_none().child(
+                        div()
+                            .id(SharedString::from(format!("open-wait-{}", w.agent)))
+                            .h(px(22.))
+                            .px(px(9.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(5.))
+                            .border_1()
+                            .border_color(rgb(pal.term_muted))
+                            .text_size(px(12.))
+                            .text_color(rgb(pal.term_text))
+                            .cursor_pointer()
+                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.open_agent(&open, window, cx);
+                            }))
+                            .child("Open"),
+                    ))
+                }
+                None => None,
+            };
+            let card = w.ask.as_ref().and_then(|ask| self.whole_card(&w.agent, ask, cx));
             bar = bar.child(
                 div()
                     .id(SharedString::from(format!("wait-{}", w.agent)))
@@ -547,7 +610,7 @@ impl Root {
                     .child(face)
                     .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(rgb(pal.term_text)).child(w.who))
                     .child(div().flex_none().text_color(rgb(color)).child(word))
-                    .when_some(w.line, |c, line| {
+                    .when_some(line, |c, line| {
                         c.child(
                             div()
                                 .min_w_0()
@@ -557,8 +620,10 @@ impl Root {
                                 .text_ellipsis()
                                 .child(format!("· {line}")),
                         )
-                    }),
+                    })
+                    .children(buttons),
             );
+            bar = bar.children(card);
         }
         bar.into_any_element()
     }
@@ -1551,7 +1616,6 @@ impl Render for Root {
                     cx.stop_propagation();
                 }),
             );
-        let add = self.add.as_ref().map(|(v, _)| v.clone());
         div()
             .size_full()
             .relative()
@@ -1576,7 +1640,6 @@ impl Render for Root {
                     )
                 }
             })
-            .children(add)
             .when_some(self.dress, |d, (desk, seat)| d.child(self.avatar_dialog(desk, seat, cx)))
             .into_any_element()
     }

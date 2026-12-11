@@ -40,6 +40,8 @@ pub enum OfficeEvent {
     Pick(usize),
     /// One of two agents at a desk: open that one.
     PickAgent(usize, usize),
+    /// A desk's terminal where Claude was started by hand (D36): open it.
+    OpenTerm(usize, usize),
     /// The round **+** on an empty desk.
     Quick(usize),
     /// The dashed tile in a free cell: open Add projects.
@@ -378,10 +380,28 @@ impl OfficeView {
     fn mouse_down(&mut self, ev: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         match self.hit(ev.position) {
             Some(HitKind::Quick(desk)) => cx.emit(OfficeEvent::Quick(desk)),
-            Some(HitKind::Desk(desk)) => cx.emit(OfficeEvent::Pick(desk)),
-            Some(HitKind::Agent(desk, m)) => cx.emit(OfficeEvent::PickAgent(desk, m)),
+            // A desk whose only one is Claude in a terminal opens that terminal (D36).
+            Some(HitKind::Desk(desk)) => {
+                cx.emit(self.seat_event(desk, 0, cx).filter(|e| matches!(e, OfficeEvent::OpenTerm(..))).unwrap_or(OfficeEvent::Pick(desk)))
+            }
+            Some(HitKind::Agent(desk, m)) => {
+                if let Some(ev) = self.seat_event(desk, m, cx) {
+                    cx.emit(ev);
+                }
+            }
             Some(HitKind::Add) => cx.emit(OfficeEvent::Add),
             None => {}
+        }
+    }
+
+    /// What a click on seat `m` of a desk opens: that agent, or the
+    /// terminal Claude runs in (D36). Seats are `Hq::seat_ids`.
+    fn seat_event(&self, desk: usize, m: usize, cx: &gpui::App) -> Option<OfficeEvent> {
+        let hq = self.hq.read(cx);
+        let id = hq.seat_ids(desk).into_iter().nth(m)?;
+        match hq.office.find_agent(&id) {
+            Some((d, a)) => Some(OfficeEvent::PickAgent(d, a)),
+            None => hq.office.find_terminal(&id).map(|(d, t)| OfficeEvent::OpenTerm(d, t)),
         }
     }
 
@@ -397,7 +417,7 @@ impl OfficeView {
     fn scene(&mut self, t: f32, now: Instant, cx: &mut Context<Self>) -> Scene {
         let hq = self.hq.read(cx);
         let reduced = hq.config.motion == Motion::Reduced;
-        let life = hq.config.life && !reduced;
+        let life = hq.office.settings.life && !reduced;
         let cap = codes_hq_model::office::MAX_DESKS_PER_FLOOR;
         let n = hq.office.desks.len();
         let selected = hq.selected.filter(|s| *s < n);
@@ -420,16 +440,26 @@ impl OfficeView {
                     state: hq.desk_state(i),
                     accent: hq.accent(i),
                     lamp: hq.lamp(i),
-                    seats: d
-                        .agents
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, a)| hq.terminals.contains_key(&a.id))
-                        .map(|(m, a)| Seat {
-                            id: a.id.clone(),
-                            state: hq.agent_state(&a.id),
-                            avatar: a.avatar.or(d.avatars.get(m).copied().flatten()).unwrap_or(default_avatar).sprite_name(),
-                            outfit: hq.config.outfit(&a.account).sprite(),
+                    // Agents, then Claude started by hand in a terminal (D36).
+                    seats: hq
+                        .seat_ids(i)
+                        .into_iter()
+                        .map(|id| match d.agents.iter().position(|a| a.id == id) {
+                            Some(m) => {
+                                let a = &d.agents[m];
+                                Seat {
+                                    state: hq.agent_state(&id),
+                                    avatar: a.avatar.or(d.avatars.get(m).copied().flatten()).unwrap_or(default_avatar).sprite_name(),
+                                    outfit: hq.config.outfit(&a.account).sprite(),
+                                    id,
+                                }
+                            }
+                            None => Seat {
+                                state: hq.claude_in(&id).unwrap_or(State::Idle),
+                                avatar: default_avatar.sprite_name(),
+                                outfit: codes_hq_model::Outfit::Casual.sprite(),
+                                id,
+                            },
                         })
                         .collect(),
                 }

@@ -77,7 +77,7 @@ The protocol is in `docs/reference/herdr-core-api.upstream.md`, and every method
 
 ### Who reports what
 
-`crates/hook` builds `codes-hq-hook`. Claude Code runs it with the event JSON on stdin. It reads `CODES_HQ_AGENT` from the environment, and then writes `agents/<id>.json` through a temporary file and a rename, so readers never see half a file. It must finish in a few milliseconds, print nothing and always exit 0: a broken hook must never disturb Claude.
+`crates/hook` builds `codes-hq-hook`. Claude Code runs it with the event JSON on stdin. It reads `CODES_HQ_AGENT` from the environment, and then writes `agents/<id>.json` through a temporary file and a rename, so readers never see half a file. It must finish in a few milliseconds, print nothing and always exit 0: a broken hook must never disturb Claude. One exception (E3, D37): for a yes/no `PermissionRequest` it records the question (`ask`, with a key of its start time and process id), lets go of the lock, then checks every 150 ms for `answers/<id>.json` with that key, prints the decision and exits. It gives up silently when the record's `ask` changes (answered in the terminal, a newer question, the agent ended) or after 590 s (its hook `timeout` is 600 s). The app writes the answer file off the UI thread.
 
 The app watches the `agents/` folder (`notify` crate) and also reads it at startup. That is how states stay right after the app was closed.
 
@@ -120,7 +120,7 @@ Add `--worktree <name>` to Claude's arguments, with a short unique name such as 
 
 ## Terminals at a desk (D19)
 
-Started by `agents::terminal_spec`: `[$SHELL]` for a shell, `[$SHELL, "-lc", command]` for a command, so the exit code herdr-core reports is the command's own. Labels: `app`, `terminal: <id>`, and `command` / `worktree` when set. No `account` label, so they are never taken for agents. Saved in `office.json` as the desk's `terminals`; at startup they are matched by the `terminal` label, and an unknown one gets its desk from its folder (a worktree belongs to the desk that holds it). Finished terminals stay listed with their exit code until **Close** ends them, but herdr-core refuses to attach one (`finished`), so the UI keeps every running command attached in the background (`Root::kept`).
+Started by `agents::terminal_spec`: `[$SHELL]` for a shell, `[$SHELL, "-lc", command]` for a command, so the exit code herdr-core reports is the command's own. Labels: `app`, `terminal: <id>`, and `command` / `worktree` when set. No `account` label, so they are never taken for agents. Saved in `office.json` as the desk's `terminals`; at startup they are matched by the `terminal` label, and an unknown one gets its desk from its folder (a worktree belongs to the desk that holds it). Finished terminals stay listed with their exit code until **Close** ends them, but herdr-core refuses to attach one (`finished`), so the UI keeps every running command attached in the background (`Root::kept`). A terminal whose 7501 status says `claude-code` (`TerminalInfo::claude`, `BackendEvent::Claude`) gets a seat at its desk with that state (D36); `Shell::claude` holds it.
 
 ## Changes and Files (E1, E2)
 
@@ -152,7 +152,7 @@ size = 12
 
 | File | Content |
 |---|---|
-| `~/.config/codes-hq/config.toml` | Accounts, terminal font, places. Edited by hand |
+| `~/.config/codes-hq/config.toml` | Accounts, terminal font, motion. Edited by hand |
 | `~/.local/state/codes-hq/office.json` | Desks in order, last account, avatars, settings, divider position |
 | `~/.local/state/codes-hq/agents/<id>.json` | Last reported state of each agent |
 | `~/.local/state/codes-hq/hooks.json` | Generated |
