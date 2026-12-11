@@ -1,4 +1,5 @@
-//! Alert sounds (D26), from the desktop's freedesktop sound theme. One
+//! Alert sounds (D26), from the desktop's freedesktop sound theme (macOS:
+//! the system sounds, through `afplay`). One
 //! background thread plays them one at a time, so the UI thread never waits
 //! and alerts that arrive together make one sound, the most urgent one.
 
@@ -22,11 +23,22 @@ pub enum Sound {
 
 impl Sound {
     /// The freedesktop sound theme's name for it.
+    #[cfg(not(target_os = "macos"))]
     fn theme_name(self) -> &'static str {
         match self {
             Sound::Done => "complete",
             Sound::Stopped => "dialog-error",
             Sound::NeedsYou => "message-new-instant",
+        }
+    }
+
+    /// The macOS system sound for it, in /System/Library/Sounds.
+    #[cfg(target_os = "macos")]
+    fn theme_name(self) -> &'static str {
+        match self {
+            Sound::Done => "Glass",
+            Sound::Stopped => "Basso",
+            Sound::NeedsYou => "Ping",
         }
     }
 }
@@ -59,6 +71,7 @@ fn player(rx: Receiver<Sound>) {
 
 /// `canberra-gtk-play` follows the sound theme; `pw-play` with the
 /// freedesktop file is the fallback.
+#[cfg(not(target_os = "macos"))]
 fn run(name: &str) {
     let quiet = |mut c: Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
     let mut canberra = Command::new("canberra-gtk-play");
@@ -72,6 +85,22 @@ fn run(name: &str) {
         static WARNED: AtomicBool = AtomicBool::new(false);
         if !WARNED.swap(true, Ordering::Relaxed) {
             log::warn!("no alert sound: install libcanberra or pipewire, and sound-theme-freedesktop");
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn run(name: &str) {
+    let played = Command::new("afplay")
+        .arg(format!("/System/Library/Sounds/{name}.aiff"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if !played.is_ok_and(|s| s.success()) {
+        static WARNED: AtomicBool = AtomicBool::new(false);
+        if !WARNED.swap(true, Ordering::Relaxed) {
+            log::warn!("no alert sound: afplay couldn't play {name}");
         }
     }
 }

@@ -13,7 +13,9 @@ codes-hq-model = { path = "crates/model" }
 codes-hq-backend = { path = "crates/backend" }
 gpui = { package = "gpui-pre", version = "=0.3.12" }
 # gpui-pre-platform turns off the Linux defaults: without "wayland" GPUI runs headless, silently.
-gpui-platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["wayland"] }
+# On macOS: runtime_shaders compiles Metal shaders at startup, so building needs no full Xcode;
+# font-kit is needed for any text to render.
+gpui-platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["wayland", "runtime_shaders", "font-kit"] }
 sheprd-terminal = { git = "https://github.com/sheprd-labs/sheprd", rev = "bcd4f446fd1afcf82475cf7637496d1f8570b908" }
 sheprd-protocol = { git = "https://github.com/sheprd-labs/sheprd", rev = "bcd4f446fd1afcf82475cf7637496d1f8570b908" }
 serde = { version = "1", features = ["derive"] }

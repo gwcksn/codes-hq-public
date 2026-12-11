@@ -11,17 +11,18 @@ use std::sync::{Arc, OnceLock};
 
 /// Where `assets/` is: `CODES_HQ_ASSETS` if set; next to an installed
 /// program (`~/.local/bin/codes-hq` → `~/.local/share/codes-hq/assets`,
-/// see `just install`); else the source tree.
+/// see `just install`, or `CodesHQ.app/Contents/Resources/assets` on
+/// macOS, see `just mac-app`); else the source tree.
 pub fn dir() -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
         if let Some(d) = std::env::var_os("CODES_HQ_ASSETS") {
             return PathBuf::from(d);
         }
-        let installed = std::env::current_exe()
-            .ok()
-            .and_then(|e| Some(e.parent()?.parent()?.join("share/codes-hq/assets")))
-            .filter(|d| d.join("manifest.json").is_file());
+        let installed = std::env::current_exe().ok().and_then(|e| {
+            let up = e.parent()?.parent()?;
+            ["share/codes-hq/assets", "Resources/assets"].into_iter().map(|d| up.join(d)).find(|d| d.join("manifest.json").is_file())
+        });
         installed.unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets"))
     })
     .clone()

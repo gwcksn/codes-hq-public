@@ -13,6 +13,8 @@ mod code;
 mod demo_repo;
 mod git;
 mod hq;
+#[cfg(target_os = "macos")]
+mod macos;
 mod notify;
 mod office;
 mod omarchy;
@@ -34,6 +36,8 @@ pub static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLoc
 fn main() {
     STARTED.get_or_init(std::time::Instant::now);
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+    #[cfg(target_os = "macos")]
+    macos::take_shell_path();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("try") {
         if let Err(e) = trial::run(&args[1..]) {
@@ -103,6 +107,8 @@ fn run_window(folder: Option<PathBuf>, demo: bool, big: bool, theme: Option<Them
     }
 
     gpui_platform::application().run(move |cx: &mut App| {
+        #[cfg(target_os = "macos")]
+        macos::set_menus(cx);
         assets::load_fonts(cx);
         let term_font = terminal_font(&config, cx);
         let term_size = config.terminal.size;
@@ -115,7 +121,9 @@ fn run_window(folder: Option<PathBuf>, demo: bool, big: bool, theme: Option<Them
                 // you can tell the two windows apart.
                 titlebar: Some(gpui::TitlebarOptions {
                     title: Some(if agents::is_dev() { "Codes HQ (dev)" } else { "Codes HQ" }.into()),
-                    ..Default::default()
+                    // macOS: no title bar; the office header takes its place.
+                    appears_transparent: true,
+                    traffic_light_position: Some(ui::TRAFFIC_LIGHTS),
                 }),
                 app_id: Some(if agents::is_dev() { "codes-hq-dev" } else { "codes-hq" }.into()),
                 focus: true,

@@ -62,6 +62,18 @@ install: build
     @echo "Installed. Start it from the launcher or run: codes-hq"
 
 
+# macOS: build target/release/CodesHQ.app.
+mac-app:
+    ./packaging/macos/make-app.sh
+
+# macOS: build the app and put it in ~/Applications.
+mac-install:
+    ./packaging/macos/make-app.sh --install
+
+# macOS: remove the app from ~/Applications. Never touches your office, agents or projects.
+mac-uninstall:
+    rm -rf ~/Applications/CodesHQ.app
+
 # Remove what `install` added. Never touches your office, agents or projects.
 uninstall:
     rm -f ~/.local/bin/codes-hq ~/.local/bin/codes-hq-hook

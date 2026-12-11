@@ -64,6 +64,17 @@ fn socket_path(session: &str) -> PathBuf {
     if let Some(p) = std::env::var_os("HC_SOCKET") {
         return p.into();
     }
+    // macOS has no runtime dir: there the core keeps its socket in its state
+    // dir, `~/.local/state/herdr-core/<session>/<session>.sock`.
+    #[cfg(target_os = "macos")]
+    if std::env::var_os("XDG_RUNTIME_DIR").is_none() {
+        let state = std::env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")));
+        if let Some(state) = state {
+            return state.join("herdr-core").join(session).join(format!("{session}.sock"));
+        }
+    }
     let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     dir.join("herdr-core").join(format!("{session}.sock"))
 }

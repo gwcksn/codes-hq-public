@@ -30,6 +30,17 @@ const STACK_BELOW: f32 = 900.;
 const SPLIT_MIN: f32 = 0.26;
 const SPLIT_MAX: f32 = 0.64;
 
+/// macOS has no title bar here: its close, minimise and zoom buttons sit
+/// over the office header, top left, at this spot.
+pub const TRAFFIC_LIGHTS: gpui::Point<gpui::Pixels> = gpui::point(px(18.), px(32.));
+const MAC: bool = cfg!(target_os = "macos");
+/// The room a header leaves on its left for those buttons (none elsewhere).
+const LIGHTS_ROOM: f32 = if MAC { 88. } else { 20. };
+/// The room the folded rail leaves above its buttons for them.
+const LIGHTS_BELOW: f32 = if MAC { 60. } else { 10. };
+/// The buttons' middle, from the top: the folded strip centres on it.
+const LIGHTS_MIDDLE: f32 = 39.;
+
 pub struct Root {
     hq: Entity<Hq>,
     /// The attached panes (one, or two with See both or Split): agent or
@@ -437,7 +448,7 @@ impl Root {
             .gap_3()
             .pt(px(14.))
             .pb_2()
-            .pl_5()
+            .pl(px(LIGHTS_ROOM))
             .pr_4()
             .child(
                 div()
@@ -1504,7 +1515,14 @@ impl Root {
     fn grab_area(&self, el: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
         el.on_mouse_down(
             MouseButton::Left,
-            cx.listener(|this, _, _, _| this.window_grab = true),
+            cx.listener(|this, ev: &gpui::MouseDownEvent, window, _| {
+                // macOS: a double-click zooms, as it would on a title bar.
+                if cfg!(target_os = "macos") && ev.click_count == 2 {
+                    window.titlebar_double_click();
+                    return;
+                }
+                this.window_grab = true
+            }),
         )
         .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, _| {
             if this.window_grab {

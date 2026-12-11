@@ -203,6 +203,8 @@ impl TermView {
     fn mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         cx.emit(TermEvent::Focused);
+        // The primary selection is an X11/Wayland thing; macOS has none.
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if ev.button == MouseButton::Middle {
             let text = cx.read_from_primary().and_then(|c| c.text());
             self.paste(text, cx);
@@ -275,8 +277,9 @@ impl TermView {
         }
         self.selecting = false;
         // Linux habit: what you select is ready for middle-click paste.
-        if let Some(text) = self.selection_text() {
-            cx.write_to_primary(ClipboardItem::new_string(text));
+        if let Some(_text) = self.selection_text() {
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            cx.write_to_primary(ClipboardItem::new_string(_text));
         } else {
             self.selection = None;
             cx.notify();
