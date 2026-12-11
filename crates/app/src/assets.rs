@@ -84,6 +84,9 @@ pub enum ImageKey {
     PixelRoom { cols: u32, rows: u32, n: u32, night: bool },
     /// The 3D `window` tile with the look's sky in its glass (D20).
     Window { night: bool },
+    /// Only the first frame of a `Sheet` or `PixelSheet`, for the faces in
+    /// the panels, which never animate: a whole 3D sheet is 4–5 MB.
+    Still(Box<ImageKey>),
 }
 
 /// A loaded picture: one frame per animation step.
@@ -94,14 +97,18 @@ pub struct Loaded {
 }
 
 pub fn load(key: &ImageKey) -> Result<Loaded, String> {
+    load_frames(key, false)
+}
+
+/// `first`: keep only the first frame of an animation.
+fn load_frames(key: &ImageKey, first: bool) -> Result<Loaded, String> {
     match key {
+        ImageKey::Still(inner) => load_frames(inner, true),
         ImageKey::Sheet { name, accent, lying } => {
             let anim = &manifest()["sprites"]["3d"]["animations"][name];
-            let frames = anim["frames"].as_u64().unwrap_or(1).max(1) as u32;
-            let fps = anim["fps"].as_f64().unwrap_or(1.0) as f32;
+            let (frames, fps) = frames_fps(anim, first);
             let dir = dir().join("sprites/3d");
-            let base = open_rgba(dir.join(format!("{name}.png")))?;
-            let mask = open_gray(dir.join(format!("{name}_tint.png")))?;
+            let (base, mask) = sheet(&dir, name, anim, first)?;
             let mut out = tint_frames(&base, &[(mask, *accent)], frames);
             if *lying {
                 out = out.iter().map(|f| rotate_into(f, LYING_DEGREES, LYING_SIDE)).collect();
@@ -119,11 +126,9 @@ pub fn load(key: &ImageKey) -> Result<Loaded, String> {
         }
         ImageKey::PixelSheet { name, accent, n, lying } => {
             let anim = &manifest()["sprites"]["pixel"]["animations"][name];
-            let frames = anim["frames"].as_u64().unwrap_or(1).max(1) as u32;
-            let fps = anim["fps"].as_f64().unwrap_or(1.0) as f32;
+            let (frames, fps) = frames_fps(anim, first);
             let dir = dir().join("sprites/pixel");
-            let base = open_rgba(dir.join(format!("{name}.png")))?;
-            let mask = open_gray(dir.join(format!("{name}_tint.png")))?;
+            let (base, mask) = sheet(&dir, name, anim, first)?;
             let out = tint_frames(&base, &[(mask, *accent)], frames)
                 .into_iter()
                 // A nap is a quarter turn, which keeps every pixel square.
@@ -168,6 +173,26 @@ pub fn load(key: &ImageKey) -> Result<Loaded, String> {
             Ok(Loaded { image: render(vec![enlarge(&to_bgra(&room), *n)]), frames: 1, fps: 0.0 })
         }
     }
+}
+
+/// An animation's frame count and speed; one still frame if `first`.
+fn frames_fps(anim: &serde_json::Value, first: bool) -> (u32, f32) {
+    if first {
+        return (1, 0.0);
+    }
+    (anim["frames"].as_u64().unwrap_or(1).max(1) as u32, anim["fps"].as_f64().unwrap_or(1.0) as f32)
+}
+
+/// A sheet and its tint mask, cut to the first frame if `first`.
+fn sheet(dir: &std::path::Path, name: &str, anim: &serde_json::Value, first: bool) -> Result<(RgbaImage, GrayImage), String> {
+    let mut base = open_rgba(dir.join(format!("{name}.png")))?;
+    let mut mask = open_gray(dir.join(format!("{name}_tint.png")))?;
+    if first {
+        let cell = base.width() / anim["frames"].as_u64().unwrap_or(1).max(1) as u32;
+        base = image::imageops::crop_imm(&base, 0, 0, cell, base.height()).to_image();
+        mask = image::imageops::crop_imm(&mask, 0, 0, cell, mask.height()).to_image();
+    }
+    Ok((base, mask))
 }
 
 /// RENDERING.md "Pixel room", with the prototype's wall bands: a 2-px ink
@@ -370,6 +395,21 @@ mod tests {
         let mid = out.get_pixel(6, 4).0;
         assert!(mid[3] > 200 && mid[0] > 150, "{mid:?}");
         assert_eq!(out.get_pixel(4, 1).0[3], 0);
+    }
+
+    #[test]
+    fn a_still_is_the_first_frame_only() {
+        // Real assets from the source tree: a face is one 200 × 250 frame,
+        // not the whole 24-frame sheet.
+        let key = ImageKey::Sheet { name: "robot_claude_idle".into(), accent: 0x5B8DEF, lying: false };
+        let still = load(&ImageKey::Still(Box::new(key.clone()))).unwrap();
+        assert_eq!((still.frames, still.image.frame_count()), (1, 1));
+        let whole = load(&key).unwrap();
+        assert!(whole.frames > 1);
+        assert_eq!(still.image.size(0), whole.image.size(0));
+        let px = ImageKey::PixelSheet { name: "robot_claude_idle".into(), accent: 0x5B8DEF, n: 3, lying: false };
+        let still = load(&ImageKey::Still(Box::new(px))).unwrap();
+        assert_eq!(still.image.size(0).width.0, 28 * 3);
     }
 
     #[test]

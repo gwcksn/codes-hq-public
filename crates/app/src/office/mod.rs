@@ -20,7 +20,6 @@ use gpui::{
     Context, CursorStyle, Entity, EventEmitter, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
     RenderImage, Subscription, Task, Window, canvas, div, prelude::*, px, rgb,
 };
-use images::Images;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -200,7 +199,6 @@ struct Tile(&'static str, (f32, f32), (f32, f32));
 
 pub struct OfficeView {
     hq: Entity<Hq>,
-    images: Images,
     start: Instant,
     zoomed: bool,
     cam: Rc<Cell<Cam>>,
@@ -236,7 +234,6 @@ impl OfficeView {
         let tick = Some(Self::clock(slow.clone(), cx));
         Self {
             hq,
-            images: Images::default(),
             start: Instant::now(),
             zoomed: false,
             cam: Rc::new(Cell::new(Cam::default())),
@@ -362,10 +359,7 @@ impl OfficeView {
     }
 
     fn image(&mut self, key: ImageKey, cx: &mut Context<Self>) -> Option<Arc<crate::assets::Loaded>> {
-        let mut images = std::mem::take(&mut self.images);
-        let got = images.get(key, cx, |v: &mut OfficeView| &mut v.images);
-        self.images = images;
-        got
+        images::get(key, cx.entity_id(), cx)
     }
 
     fn hit(&self, p: Point<Pixels>) -> Option<HitKind> {

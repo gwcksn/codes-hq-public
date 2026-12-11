@@ -2,7 +2,7 @@
 //! entity; the views read it and call its methods.
 
 use crate::assets::{ImageKey, Loaded};
-use crate::office::images::Images;
+use crate::office::images;
 use crate::{agents, omarchy, theme, watcher::StateWatcher};
 use codes_hq_backend::{BackendEvent, FakeBackend, HcBackend, SessionBackend, TerminalId, TerminalInfo};
 use codes_hq_model::office::{Avatar, Style, Theme};
@@ -151,7 +151,6 @@ pub struct Hq {
     pub missing: HashSet<PathBuf>,
     /// A short message for the user (failed start, …).
     pub notice: Option<String>,
-    images: Images,
     /// Omarchy's light/dark mode, for the Auto theme (D20).
     omarchy: theme::Look,
     _omarchy: Option<omarchy::ModeWatcher>,
@@ -530,7 +529,6 @@ impl Hq {
             starting: Vec::new(),
             missing: HashSet::new(),
             notice: None,
-            images: Images::default(),
             omarchy: theme::Look::Night,
             _omarchy: None,
             _watcher: None,
@@ -1553,7 +1551,7 @@ impl Hq {
         theme::ACCENTS[desk % theme::ACCENTS.len()]
     }
 
-    /// The idle animation for the header face, loaded in the background.
+    /// A face for the panels (its first frame), loaded in the background.
     pub fn face(&mut self, avatar: &str, account: &str, mood: &str, accent: u32, cx: &mut Context<Self>) -> Option<Arc<Loaded>> {
         self.sprite(ImageKey::Sheet { name: format!("{avatar}_{account}_{mood}"), accent, lying: false }, cx)
     }
@@ -1564,9 +1562,7 @@ impl Hq {
     }
 
     fn sprite(&mut self, key: ImageKey, cx: &mut Context<Self>) -> Option<Arc<Loaded>> {
-        let mut images = std::mem::take(&mut self.images);
-        let face = images.get(key, cx, |hq: &mut Hq| &mut hq.images);
-        self.images = images;
-        face
+        // Faces only ever show their first frame.
+        images::get(ImageKey::Still(Box::new(key)), cx.entity_id(), cx)
     }
 }

@@ -38,6 +38,11 @@ Accents by desk order: `#FFC93C #FF8CC0 #FFA04D #2DC4CA #9BD82E #4E90FF #FF6B6B 
 
 Load sprites lazily. All 3D sheets at once would take about 100 MB of memory.
 
+**One cache, emptied as you go** (`office/images.rs`). A 3D sheet is 4–5 MB decoded, and it is held twice: as bytes in `RenderImage` and as tiles in the GPU atlas. Each desk tints its own copy. So:
+- The office and the panels share one cache (a GPUI `Global`). Faces in the panels use `ImageKey::Still`, the first frame only, because they never animate.
+- A picture not drawn for 3 minutes goes, with `App::drop_image` so its atlas tiles go too. Before that, everyone who used the cache is asked to redraw (the office is a cached view and can keep showing a picture without asking for it), and only what still wasn't asked for goes on the next sweep. While nothing draws (the window is hidden), nothing goes.
+- Pictures are decoded on one thread of their own, `images`. On the executor's 22 workers each decode landed in another malloc arena, and the freed space was never given back.
+
 ## Sprites
 
 `assets/manifest.json` lists every animation with its frame count and speed. File name: `<avatar>_<account>_<mood>.png`, frames left to right. The account part is the outfit (D27): `claude` is casual, `cwork` the tie, whatever the accounts in `config.toml` are called.
