@@ -2,6 +2,8 @@
 
 Your coding agents, at their desks. Codes HQ is a Linux desktop app that shows your Claude Code sessions as characters in an office. A project folder is a **desk**, a running Claude Code session is an **agent** sitting at it, and you can see at a glance who is working, who is done and who needs you. The agent's real terminal is right beside the office.
 
+**Website: [gwcksn.github.io/codes-hq-public](https://gwcksn.github.io/codes-hq-public/)**
+
 ![The 3D office](docs/screenshots/office-3d.png)
 ![The pixel office](docs/screenshots/office-pixel.png)
 
@@ -11,10 +13,14 @@ Your coding agents, at their desks. Codes HQ is a Linux desktop app that shows y
 
 - **Live states.** Every agent shows Idle, Working, Needs you or Done, reported by Claude Code's own hooks, never guessed from screen text.
 - **Never miss an agent.** A waiting list, counters, desktop notifications and sounds. `Ctrl+Shift+N` jumps to the next agent that needs you.
+- **Answer from the office.** Yes or No to a permission question right on the waiting line. A long command is shown in full first.
+- **Check the work.** Changes (stage, diff, commit, push, a generated message) and Files (a read-only code browser) sit next to the agent.
+- **Floors you name.** Group desks into floors such as Work and Freelance, shown as a little building with a lamp for the most urgent agent.
 - **A real terminal.** Fast enough for a day's work: colours, mouse, links, scrollback, copy and paste, and every key Claude Code uses.
 - **Agents outlive the window.** Sessions run in [herdr-core](https://herdr.dev), so closing Codes HQ never stops an agent. Open it again and everyone is still at their desk. Only **End session** ends one.
 - **Two agents at one desk.** The second one can work in its own git worktree, so the two never touch each other's files.
 - **Terminals at a desk.** Run a dev server or a shell next to the agent. A desk lamp turns red when the command stops.
+- **A living office.** Idle agents get coffee, water the plants, nap and chat, then hurry back when work arrives.
 - **Two styles, three themes.** An isometric 3D office or pixel art, light, evening or night (night can follow Omarchy's light/dark mode). Several original avatars.
 - **Several accounts.** Start agents with a personal or a work login, or any other command, set in one config file.
 
@@ -114,7 +120,7 @@ cargo run -p codes-hq -- --demo
 just check        # lint, tests and live tests against a real herdr-core
 ```
 
-The design and how it's built are in `docs/`: `SPEC.md` (every screen), `DECISIONS.md` (what was decided and why), `ARCHITECTURE.md`, `RENDERING.md` and `ROADMAP.md`. `design/prototype/` is the clickable design (`python3 -m http.server 8000` there); its previews in `design/previews/` are mockups, while `docs/screenshots/` shows the real app (`codes-hq --demo`). Built with [GPUI](https://www.gpui.rs) and the terminal emulator from [Sheprd](https://github.com/sheprd-labs/sheprd).
+The design and how it's built are in `docs/`: `SPEC.md` (every screen), `DECISIONS.md` (what was decided and why), `ARCHITECTURE.md`, `RENDERING.md` and `ROADMAP.md`. `design/prototype/` is the clickable design (`python3 -m http.server 8000` there); its previews in `design/previews/` are mockups, while `docs/screenshots/` shows the real app (`codes-hq --demo`). The website is plain HTML in `site/`, published by `.github/workflows/pages.yml`. Built with [GPUI](https://www.gpui.rs) and the terminal emulator from [Sheprd](https://github.com/sheprd-labs/sheprd).
 
 All character art is original. Please don't contribute artwork based on existing characters or logos.
 

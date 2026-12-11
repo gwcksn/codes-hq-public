@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codes HQ: your coding agents, at their desks</title>
+<meta name="description" content="A Linux desktop app that shows your Claude Code sessions as characters in an office. See at a glance who is working, who is done and who needs you, with the agent's real terminal right beside it.">
+<meta name="theme-color" content="#2B2340">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://gwcksn.github.io/codes-hq-public/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Codes HQ: your coding agents, at their desks">
+<meta property="og:description" content="Your Claude Code sessions as characters in an office, with the real terminal beside them. For Linux and Wayland.">
+<meta property="og:url" content="https://gwcksn.github.io/codes-hq-public/">
+<meta property="og:image" content="https://gwcksn.github.io/codes-hq-public/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/Fredoka-600.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="fonts/Nunito-400.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav" id="top">
+  <div class="wrap nav-row">
+    <a class="brand" href="#top" aria-label="Codes HQ, back to top">
+      <img src="favicon.svg" width="34" height="34" alt="">
+      <span>Codes HQ</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#avatars">Avatars</a>
+      <a href="#install">Install</a>
+      <a class="btn btn-ghost btn-sm" href="https://github.com/gwcksn/codes-hq-public">
+        <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        GitHub
+      </a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <div class="wrap hero-text">
+    <p class="eyebrow"><span class="dot dot-needs"></span> For Claude Code on Linux</p>
+    <h1>Your coding agents,<br><span class="h1-accent">at their desks.</span></h1>
+    <p class="lede">Codes HQ shows your Claude Code sessions as characters in an office. A project folder is a <b>desk</b>, a running session is an <b>agent</b> sitting at it, and the agent's real terminal is right beside the room. You can see at a glance who is working, who is done and who needs you.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="#install">Install it</a>
+      <a class="btn btn-light" href="https://github.com/gwcksn/codes-hq-public">View the source</a>
+    </div>
+    <p class="fine">Free and open source · Apache-2.0 · Linux + Wayland</p>
+  </div>
+
+  <div class="wrap-wide">
+    <div class="shot-switch" role="group" aria-label="Preview options">
+      <div class="seg" role="group" aria-label="Office style">
+        <button type="button" data-style="3d" aria-pressed="true">3D office</button>
+        <button type="button" data-style="pixel" aria-pressed="false">Pixel art</button>
+      </div>
+      <div class="seg" role="group" aria-label="Theme">
+        <button type="button" data-theme="evening" aria-pressed="true">Evening</button>
+        <button type="button" data-theme="night" aria-pressed="false">Night</button>
+      </div>
+    </div>
+    <figure class="window hero-window">
+      <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i><span>Codes HQ</span></div>
+      <div class="hero-frames">
+        <img class="frame is-on" data-key="3d-evening" src="img/office-3d.webp" width="1800" height="1084" alt="The 3D office in the Evening theme: five desks, counters for one needing you, one done, one working and two idle, a waiting list with Yes and No buttons, and the bakery agent's terminal on the right.">
+        <img class="frame" data-key="pixel-evening" src="img/office-pixel.webp" width="1800" height="1084" alt="The same office drawn in pixel art." loading="lazy">
+        <img class="frame" data-key="3d-night" src="img/night-3d.webp" width="1800" height="1084" alt="The 3D office at night, with hanging lamps, a moon and a dark terminal." loading="lazy">
+        <img class="frame" data-key="pixel-night" src="img/night-pixel.webp" width="1800" height="1084" alt="The pixel office at night." loading="lazy">
+      </div>
+    </figure>
+    <p class="caption">The real app, running its demo office (<code>codes-hq --demo</code>). Every project name is made up.</p>
+  </div>
+</section>
+
+<!-- ============ STATES ============ -->
+<section class="states" aria-labelledby="states-h">
+  <div class="wrap">
+    <h2 id="states-h" class="center">Four states. Never guessed.</h2>
+    <p class="sub center">Claude Code's own hooks report what every agent is doing. Codes HQ never reads the screen to guess.</p>
+    <ol class="state-cards">
+      <li class="state s-idle">
+        <div class="sprite s3d" style="--frames:24;--dur:3.2s;background-image:url(img/sprites/robot-idle.webp)" role="img" aria-label="Robot sitting idle"></div>
+        <h3><span class="dot dot-idle"></span>Idle</h3>
+        <p>Started and waiting for a prompt. With Life on, it wanders off for coffee.</p>
+      </li>
+      <li class="state s-working">
+        <div class="sprite s3d" style="--frames:18;--dur:1.2s;background-image:url(img/sprites/robot-working.webp)" role="img" aria-label="Robot typing"></div>
+        <h3><span class="dot dot-working"></span>Working</h3>
+        <p>Typing away. The desk screen glows blue.</p>
+      </li>
+      <li class="state s-needs">
+        <div class="sprite s3d" style="--frames:21;--dur:1.4s;background-image:url(img/sprites/robot-needs.webp)" role="img" aria-label="Robot waving for attention"></div>
+        <h3><span class="dot dot-needs"></span>Needs you</h3>
+        <p>A permission question or a choice. It waves, and the floor turns orange.</p>
+      </li>
+      <li class="state s-done">
+        <div class="sprite s3d" style="--frames:20;--dur:1.3s;background-image:url(img/sprites/robot-done.webp)" role="img" aria-label="Robot celebrating"></div>
+        <h3><span class="dot dot-done"></span>Done</h3>
+        <p>Finished its turn. Confetti, a green desk, and a "Done!" bubble.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ FEATURES ============ -->
+<section id="features" class="features" aria-labelledby="features-h">
+  <div class="wrap">
+    <h2 id="features-h" class="visually-hidden">Features</h2>
+
+    <article class="feature wide">
+      <div class="feature-text">
+        <p class="kicker">Never miss an agent</p>
+        <h3>Know who needs you, without looking for them.</h3>
+        <p>Counters at the top, a waiting list under the room, desktop notifications and gentle sounds. <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>N</kbd> jumps straight to the next agent that needs you, from anywhere in the app.</p>
+        <ul class="ticks">
+          <li>Needs you, Done, Working and Idle, counted live</li>
+          <li>Notifications through <code>notify-send</code>, sounds from your theme</li>
+          <li>Agents you start by hand in a desk terminal are counted too</li>
+        </ul>
+      </div>
+      <figure class="feature-media">
+        <img src="img/waiting.webp" width="900" height="200" alt="The waiting list: kite needs you, asking to run npm test, with Yes and No buttons; recipes is done." loading="lazy" class="window flat">
+        <div class="counter-row" aria-hidden="true">
+          <span class="chip chip-needs"><i></i>1 needs you</span>
+          <span class="chip chip-done"><i></i>1 done</span>
+          <span class="chip chip-working"><i></i>1 working</span>
+          <span class="chip chip-idle"><i></i>2 idle</span>
+        </div>
+      </figure>
+    </article>
+
+    <article class="feature wide">
+      <div class="feature-text">
+        <p class="kicker">Answer from the office</p>
+        <h3>Say yes or no without opening the desk.</h3>
+        <p>When an agent asks permission to run a command, the question shows up on the waiting line with <b>Yes</b> and <b>No</b>. A long command is always shown in full before you can approve it, so nothing runs that you haven't read. Answer in the terminal instead, and that answer wins.</p>
+      </div>
+      <figure class="feature-media">
+        <img src="img/answer.webp" width="1200" height="346" alt="A long command, npm run migrate:staging with several flags, shown in full with Yes, run it and No buttons." loading="lazy" class="window flat">
+      </figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
+        <p class="kicker">Check the work</p>
+        <h3>Review, commit and push, right next to the agent.</h3>
+        <p><b>Changes</b> lists staged and unstaged files with a coloured diff. Stage one file or all of them, write a message (or let the desk's own account <b>Generate</b> one), commit and push. Codes HQ warns you before you commit something that looks like a secret, such as <code>.env</code>.</p>
+        <p><b>Files</b> is a read-only code browser with a file tree, tabs and syntax colours for every theme. <b>Open in editor</b> hands the file to your own editor.</p>
+      </div>
+      <figure class="feature-media pair">
+        <img src="img/changes.webp" width="900" height="1218" alt="The Changes tab: commit to main, Generate message, two staged files and three changed files, and a diff of CompanyForm.tsx with added lines in green." loading="lazy" class="window">
+        <img src="img/files.webp" width="900" height="1218" alt="The Files tab: a file tree with modified files marked M and added files marked A, and CompanyForm.tsx open with syntax colours." loading="lazy" class="window">
+      </figure>
+    </article>
+
+    <article class="feature flip">
+      <div class="feature-text">
+        <p class="kicker">Floors you name</p>
+        <h3>A building for all your projects.</h3>
+        <p>Group desks into floors such as <i>Work</i> and <i>Freelance</i>. The little building in the corner shows each floor with lit windows and a lamp for its most urgent agent, so you can see a waiting agent two floors up. In pixel art the floors become tabs above the room.</p>
+        <p>Add, rename, reorder and remove floors, or move a desk with one click. Removing a floor never loses a desk or ends a session.</p>
+      </div>
+      <figure class="feature-media stack">
+        <img src="img/floors.webp" width="1100" height="916" alt="The Freelance floor with seven desks: survey is done, wiki and weather-app need you, podcast and blog are working, and the floor building in the corner lists Freelance and Work." loading="lazy" class="window">
+        <img src="img/manage.webp" width="900" height="550" alt="Manage floors: Build a floor, Freelance with seven desks, Work with five desks, each with move up, move down and remove." loading="lazy" class="window float-card">
+      </figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
+        <p class="kicker">A living office</p>
+        <h3>Idle agents have a life.</h3>
+        <p>When nobody needs them, agents get coffee, water the plants, nap, chat and play a handheld, then hurry back to their desk when work arrives. Their name tag stays at the desk, so you always know whose desk is whose.</p>
+        <p class="note">Nothing moves while the window is hidden, and you can turn Life off in Settings or set <code>motion = "reduced"</code>.</p>
+      </div>
+      <figure class="feature-media">
+        <video class="window" width="1280" height="904" autoplay muted loop playsinline preload="metadata" poster="img/life-poster.jpg" aria-label="An idle agent called atlas walks back from the coffee corner to its desk while other agents work.">
+          <source src="img/life.mp4" type="video/mp4">
+        </video>
+        <button type="button" class="video-toggle" aria-pressed="false">Pause</button>
+      </figure>
+    </article>
+
+    <!-- bento -->
+    <h2 class="center bento-h">And everything a day of work needs</h2>
+    <div class="bento">
+      <article class="tile tile-tall">
+        <img src="img/terminal.webp" width="900" height="1218" alt="Agent and terminal side by side: Claude Code above, npm run dev running below." loading="lazy">
+        <div class="tile-text">
+          <h3>A real terminal</h3>
+          <p>Fast enough for a day's work: colours, mouse, links, scrollback, copy and paste, and every key Claude Code uses.</p>
+        </div>
+      </article>
+      <article class="tile tile-dark">
+        <div class="tile-text">
+          <h3>Agents outlive the window</h3>
+          <p>Sessions run in <a href="https://herdr.dev">herdr-core</a>, so closing Codes HQ never stops an agent. Open it again and everyone is still at their desk. Only <b>End session</b> ends one.</p>
+        </div>
+        <pre class="mini-term" aria-label="Terminal example"><span class="m"># closed it last night?</span>
+<span class="p">$</span> codes-hq
+<span class="m"># everyone is still at their desk.</span></pre>
+      </article>
+      <article class="tile">
+        <img src="img/both.webp" width="900" height="1218" alt="See both: agent 1 and agent 2 at the bakery desk, the second in its own git worktree." loading="lazy" class="crop-top">
+        <div class="tile-text">
+          <h3>Two agents at one desk</h3>
+          <p>The second one can work in its own git worktree, so the two never touch each other's files. <b>See both</b> puts them side by side.</p>
+        </div>
+      </article>
+      <article class="tile">
+        <img src="img/terminal-form.webp" width="900" height="582" alt="New terminal at bakery: choose the main folder or agent 2's own copy, and a command to run." loading="lazy">
+        <div class="tile-text">
+          <h3>Terminals at a desk</h3>
+          <p>Run a dev server or a shell next to the agent. A lamp on the desk glows green while the command runs and turns red when it stops.</p>
+        </div>
+      </article>
+      <article class="tile">
+        <img src="img/rail.webp" width="1400" height="844" alt="The office folded into a narrow rail of desk numbers and waiting agents, giving the terminal the whole window." loading="lazy">
+        <div class="tile-text">
+          <h3>Fold the office away</h3>
+          <p><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>O</kbd> folds the room into a rail of desks and waiting agents, and the terminal gets the whole window.</p>
+        </div>
+      </article>
+      <article class="tile">
+        <div class="tile-text">
+          <h3>Several accounts</h3>
+          <p>Start agents with a personal or a work login, or any other command. With more than one, a new agent asks which to use. Each account gets its own outfit.</p>
+        </div>
+<pre class="code"><span class="c"># ~/.config/codes-hq/config.toml</span>
+<span class="k">[accounts.work]</span>
+label   = <span class="s">"Work account"</span>
+command = [<span class="s">"claude"</span>]
+env     = { CLAUDE_CONFIG_DIR =
+            <span class="s">"/home/you/.claude-work"</span> }
+outfit  = <span class="s">"tie"</span></pre>
+      </article>
+      <article class="tile tile-wide">
+        <img src="img/settings.webp" width="800" height="1058" alt="Settings: 3D office or Pixel art, theme Auto, Evening or Night, avatar, floors, Life on or off, and sounds." loading="lazy" class="crop-top">
+        <div class="tile-text">
+          <h3>Two styles, three themes</h3>
+          <p>An isometric 3D office or crisp pixel art, in Evening or Night. <b>Auto</b> follows Omarchy's light and dark mode. Switch styles in the middle of a task: the terminal doesn't even notice.</p>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============ AVATARS ============ -->
+<section id="avatars" class="avatars" aria-labelledby="avatars-h">
+  <div class="wrap">
+    <h2 id="avatars-h" class="center">Pick who works at each desk</h2>
+    <p class="sub center">Original characters, drawn for this app in both styles. Give each desk its own, or use one for everyone.</p>
+    <div class="seg center-seg" role="group" aria-label="Outfit">
+      <button type="button" data-outfit="casual" aria-pressed="true">Casual</button>
+      <button type="button" data-outfit="tie" aria-pressed="false">With a tie</button>
+    </div>
+    <ul class="avatar-grid">
+      <li class="avatar-card" data-name="robot">
+        <div class="sprite s3d" style="--frames:18;--dur:1.2s" data-casual="img/sprites/robot-working.webp" data-tie="img/sprites/robot-tie.webp" role="img" aria-label="Robot, typing"></div>
+        <div class="sprite spx" style="--frames:2;--dur:.36s;background-image:url(img/sprites/robot-pixel.png)" role="img" aria-label="Robot in pixel art"></div>
+        <h3>Robot</h3>
+      </li>
+      <li class="avatar-card" data-name="cat">
+        <div class="sprite s3d" style="--frames:18;--dur:1.2s" data-casual="img/sprites/cat-casual.webp" data-tie="img/sprites/cat-tie.webp" role="img" aria-label="Ginger cat, typing"></div>
+        <div class="sprite spx" style="--frames:2;--dur:.36s;background-image:url(img/sprites/cat-pixel.png)" role="img" aria-label="Ginger cat in pixel art"></div>
+        <h3>Ginger cat</h3>
+      </li>
+      <li class="avatar-card" data-name="owl">
+        <div class="sprite s3d" style="--frames:18;--dur:1.2s" data-casual="img/sprites/owl-casual.webp" data-tie="img/sprites/owl-tie.webp" role="img" aria-label="Pink owl, typing"></div>
+        <div class="sprite spx" style="--frames:2;--dur:.36s;background-image:url(img/sprites/owl-pixel.png)" role="img" aria-label="Pink owl in pixel art"></div>
+        <h3>Pink owl</h3>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ PROMISES ============ -->
+<section class="promises" aria-labelledby="promises-h">
+  <div class="wrap">
+    <h2 id="promises-h" class="center">Careful with your stuff</h2>
+    <ul class="promise-grid">
+      <li><b>Your <code>~/.claude</code> is never edited.</b> Codes HQ passes its hooks to each agent with <code>--settings</code>.</li>
+      <li><b>Closing the app never kills an agent.</b> Only End session does.</li>
+      <li><b>Removing a desk never touches the folder.</b> And the app never deletes a git worktree.</li>
+      <li><b>Everything stays on your machine.</b> A small state file per agent under <code>~/.local/state/codes-hq</code>, and nothing else.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ INSTALL ============ -->
+<section id="install" class="install" aria-labelledby="install-h">
+  <div class="wrap">
+    <h2 id="install-h">Install</h2>
+    <p class="sub">Codes HQ is built and used every day on Arch with Hyprland. Other Wayland desktops should work but haven't been tested yet. There is no X11, macOS or Windows build.</p>
+
+    <div class="install-grid">
+      <div class="reqs">
+        <h3>You need</h3>
+        <ul>
+          <li>Linux with a <b>Wayland</b> compositor and <b>Vulkan</b></li>
+          <li><a href="https://herdr.dev">herdr-core</a> 0.1.23 or newer (<code>hc</code>)</li>
+          <li><a href="https://claude.com/claude-code">Claude Code</a> (<code>claude</code> on your PATH)</li>
+          <li>Rust 1.99 or newer, to build it</li>
+          <li class="opt">Optional: <code>notify-send</code> for notifications, <code>canberra-gtk-play</code> or <code>pw-play</code> for sounds</li>
+        </ul>
+      </div>
+      <ol class="steps">
+        <li>
+          <h3>Get the tools <span>(Arch)</span></h3>
+<div class="codeblock"><button type="button" class="copy" aria-label="Copy commands">Copy</button><pre><code>sudo pacman -S --needed rust base-devel git just wayland libxkbcommon vulkan-icd-loader
+sudo pacman -S --needed vulkan-intel   # or vulkan-radeon / nvidia-utils
+sudo pacman -S --needed libnotify libcanberra sound-theme-freedesktop   # optional
+curl -fsSL https://releases.herdr.dev/core/install.sh | sh</code></pre></div>
+        </li>
+        <li>
+          <h3>Build and install</h3>
+<div class="codeblock"><button type="button" class="copy" aria-label="Copy commands">Copy</button><pre><code>git clone https://github.com/gwcksn/codes-hq-public codes-hq
+cd codes-hq
+just install</code></pre></div>
+          <p class="note">Puts <code>codes-hq</code> and its hook in <code>~/.local/bin</code>, plus an icon and a launcher entry. <code>just uninstall</code> removes exactly those files.</p>
+        </li>
+        <li>
+          <h3>Open it</h3>
+<div class="codeblock"><button type="button" class="copy" aria-label="Copy commands">Copy</button><pre><code>codes-hq ~/Code/my-project   # a folder gets a desk
+codes-hq --demo              # look around with fake agents first</code></pre></div>
+        </li>
+      </ol>
+    </div>
+
+    <h3 class="keys-h">Shortcuts</h3>
+    <p class="sub small">All of them use <kbd>Ctrl</kbd><kbd>Shift</kbd>, so they never clash with Claude Code or your shell.</p>
+    <dl class="keys">
+      <div><dt><kbd>N</kbd></dt><dd>Next agent that needs you</dd></div>
+      <div><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Previous / next desk</dd></div>
+      <div><dt><kbd>1</kbd><kbd>2</kbd></dt><dd>Agent 1 or 2 at this desk</dd></div>
+      <div><dt><kbd>B</kbd></dt><dd>See both agents</dd></div>
+      <div><dt><kbd>A</kbd></dt><dd>Add project</dd></div>
+      <div><dt><kbd>O</kbd></dt><dd>Fold the office into a rail</dd></div>
+      <div><dt><kbd>,</kbd></dt><dd>Settings</dd></div>
+      <div><dt><kbd>C</kbd><kbd>V</kbd></dt><dd>Copy / paste in the terminal</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="outro">
+  <div class="wrap center">
+    <div class="outro-crew" aria-hidden="true">
+      <div class="sprite s3d sm" style="--frames:18;--dur:1.2s;background-image:url(img/sprites/cat-tie.webp)"></div>
+      <div class="sprite s3d sm" style="--frames:20;--dur:1.3s;background-image:url(img/sprites/robot-done.webp)"></div>
+      <div class="sprite s3d sm" style="--frames:18;--dur:1.2s;background-image:url(img/sprites/owl-casual.webp)"></div>
+    </div>
+    <h2>Give your agents an office.</h2>
+    <div class="cta">
+      <a class="btn btn-primary" href="#install">Install it</a>
+      <a class="btn btn-light" href="https://github.com/gwcksn/codes-hq-public">Star it on GitHub</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-row">
+    <div>
+      <a class="brand" href="#top"><img src="favicon.svg" width="26" height="26" alt=""><span>Codes HQ</span></a>
+      <p>A personal tool, shared. Apache-2.0.</p>
+    </div>
+    <div class="credits">
+      <p>Built with <a href="https://www.gpui.rs">GPUI</a>, the terminal emulator from <a href="https://github.com/sheprd-labs/sheprd">Sheprd</a> and <a href="https://herdr.dev">herdr-core</a>. Fonts: Fredoka, Nunito, JetBrains Mono and Jersey 10 (SIL OFL).</p>
+      <p>All character art is original. Not affiliated with Anthropic. Claude Code is Anthropic's product.</p>
+    </div>
+  </div>
+</footer>
+
+<script src="main.js" defer></script>
+</body>
+</html>
