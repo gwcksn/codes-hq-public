@@ -58,6 +58,16 @@ cargo build --release -p codes-hq -p codes-hq-hook   # the app needs its hook ne
 ./target/release/codes-hq
 ```
 
+## macOS
+
+Codes HQ also builds as a Mac app. You need herdr-core (the same install script works on macOS), Claude Code, Rust and Xcode's command line tools (`xcode-select --install`). Then:
+
+```bash
+./packaging/macos/make-app.sh --install   # or: just mac-install
+```
+
+This builds `CodesHQ.app` and puts it in `~/Applications`, so Spotlight and Launchpad find it as **Codes HQ**. `just mac-uninstall` removes it. Opened from Finder or Spotlight, the app takes `PATH` from your login shell, so `claude` and `hc` are found wherever your shell finds them. The app is signed only for your own Mac. On macOS, clicking a notification doesn't open its agent yet.
+
 ## First run
 
 Start **Codes HQ** from the launcher, or run `codes-hq [folder]`. Click **Add project** and pick one or more folders to give them desks, then pick a desk and start an agent.

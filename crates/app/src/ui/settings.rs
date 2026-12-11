@@ -65,7 +65,7 @@ impl Root {
             .gap(px(10.))
             .pt(px(14.))
             .pb_2()
-            .pl_5()
+            .pl(px(super::LIGHTS_ROOM))
             .pr_4()
             .child(back)
             .child(

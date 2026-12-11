@@ -226,10 +226,13 @@ impl Root {
             .gap(px(8.))
             .bg(rgb(pal.term_chrome))
             .map(|d| {
-                if stack {
+                if stack && super::MAC {
+                    // Room for macOS's window buttons, on its left and level with them.
+                    d.w_full().h(px(super::LIGHTS_MIDDLE * 2.)).flex_row().pl(px(super::LIGHTS_ROOM)).pr(px(8.)).border_b_1()
+                } else if stack {
                     d.w_full().h(px(STRIP)).flex_row().px(px(8.)).border_b_1()
                 } else {
-                    d.h_full().w(px(RAIL)).flex_col().py(px(10.)).border_r_1()
+                    d.h_full().w(px(RAIL)).flex_col().pt(px(super::LIGHTS_BELOW)).pb(px(10.)).border_r_1()
                 }
             })
             .border_color(rgb(pal.term_border))
