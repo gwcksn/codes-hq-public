@@ -127,14 +127,16 @@ fn paint_item(item: &Item, cam: &Cam, window: &mut Window, cx: &mut App) {
                 }
                 plus(cam.screen(*centre), k, window);
             }
-            Item::Badge { cx: bx, cy, n, on } => {
+            Item::Badge { cx: bx, cy, text: label, on } => {
                 let r = 9. * k;
                 let c = cam.screen((*bx, *cy));
-                let b = Bounds::new(point(c.x - px(r), c.y - px(r)), size(px(r * 2.), px(r * 2.)));
+                let fs = 11. * k;
+                let (line, tw) = text(label, theme::FONT_TITLE, FontWeight::SEMIBOLD, fs, hsla(theme::INK, 1.0), window);
+                // A circle for one digit, a pill for "+N" (D41).
+                let w = (tw + 8. * k).max(r * 2.);
+                let b = Bounds::new(point(c.x - px(w / 2.), c.y - px(r)), size(px(w), px(r * 2.)));
                 let bg = if *on { theme::SELECTED } else { 0xFFFFFF };
                 window.paint_quad(quad(b, px(r), rgb(bg), px(1.5 * k), rgb(theme::INK), BorderStyle::Solid));
-                let fs = 11. * k;
-                let (line, tw) = text(&n.to_string(), theme::FONT_TITLE, FontWeight::SEMIBOLD, fs, hsla(theme::INK, 1.0), window);
                 let _ = line.paint(point(c.x - px(tw / 2.), c.y - px(fs * 0.6)), px(fs * 1.2), TextAlign::Left, None, window, cx);
             }
             Item::Bubble { cx: bx, top, text: t, bg } => {

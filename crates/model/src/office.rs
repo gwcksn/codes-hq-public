@@ -4,7 +4,11 @@ use crate::files::write_atomic;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-pub const MAX_AGENTS_PER_DESK: usize = 2;
+/// Up to nine agents per desk (D41): two sit at it, the rest are a "+N"
+/// badge. Nine keeps one number key and a one-digit badge each.
+pub const MAX_AGENTS_PER_DESK: usize = 9;
+/// How many agents sit at a desk in the office (D7).
+pub const SEATS_AT_DESK: usize = 2;
 /// Terminals have their own limit, so they never take an agent's seat.
 pub const MAX_TERMINALS_PER_DESK: usize = 3;
 /// The biggest 3D room has 12 cells, one of them the coffee corner (D31).
@@ -24,6 +28,8 @@ pub enum Avatar {
     Robot,
     Cat,
     Owl,
+    /// The grey raccoon (D42), OpenCode's character; for OpenCode accounts.
+    Opencode,
 }
 
 impl Avatar {
@@ -32,6 +38,7 @@ impl Avatar {
         Avatar::Robot,
         Avatar::Cat,
         Avatar::Owl,
+        Avatar::Opencode,
     ];
 
     /// The name in sprite file names (`robot_claude_idle.png`).
@@ -40,6 +47,7 @@ impl Avatar {
             Avatar::Robot => "robot",
             Avatar::Cat => "cat",
             Avatar::Owl => "owl",
+            Avatar::Opencode => "opencode",
         }
     }
 }
@@ -133,8 +141,9 @@ pub struct Desk {
     #[serde(default)]
     pub agents: Vec<AgentSlot>,
     /// Avatars kept after a session ends (SPEC §12), by seat.
+    /// A list, so older files with two entries still load.
     #[serde(default)]
-    pub avatars: [Option<Avatar>; MAX_AGENTS_PER_DESK],
+    pub avatars: Vec<Option<Avatar>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub terminals: Vec<TermSlot>,
     /// Its floor, by place in `Office::floors` (D31).
@@ -144,7 +153,7 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(path: PathBuf) -> Self {
-        Self { path, last_account: None, agents: Vec::new(), avatars: [None; MAX_AGENTS_PER_DESK], terminals: Vec::new(), floor: 0 }
+        Self { path, last_account: None, agents: Vec::new(), avatars: Vec::new(), terminals: Vec::new(), floor: 0 }
     }
 
     /// The folder name, shown as the desk's label.
@@ -385,6 +394,21 @@ impl Office {
 mod tests {
     use super::*;
     use crate::files::temp_dir;
+
+    #[test]
+    fn opencode_avatar_is_listed_and_named() {
+        assert!(Avatar::ALL.contains(&Avatar::Opencode));
+        assert_eq!(Avatar::Opencode.sprite_name(), "opencode");
+        assert_eq!(serde_json::to_string(&Avatar::Opencode).unwrap(), "\"opencode\"");
+    }
+
+    #[test]
+    fn old_two_seat_avatars_still_load() {
+        let o: Office = serde_json::from_str(r#"{"desks":[{"path":"/a","avatars":["cat",null]}]}"#).unwrap();
+        assert_eq!(o.desks[0].avatars, vec![Some(Avatar::Cat), None]);
+        let o: Office = serde_json::from_str(r#"{"desks":[{"path":"/a"}]}"#).unwrap();
+        assert!(o.desks[0].avatars.is_empty());
+    }
 
     #[test]
     fn terminals_are_saved_and_found() {

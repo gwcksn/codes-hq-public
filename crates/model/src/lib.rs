@@ -7,10 +7,11 @@ pub mod git;
 pub mod hooks;
 pub mod life;
 pub mod office;
+pub mod opencode;
 pub mod paths;
 pub mod state;
 
-pub use config::{Account, Config, Outfit};
+pub use config::{Account, Config, Outfit, Program};
 pub use office::{AgentSlot, Avatar, Desk, Office, Settings, Style, TermSlot};
 pub use paths::Paths;
 pub use state::{AgentRecord, Answer, Ask, Event, HookEvent, HookKind, State, next, waiting_line, waiting_title};

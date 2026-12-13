@@ -13,6 +13,7 @@ use crate::assets::ImageKey;
 use crate::hq::Hq;
 use crate::theme;
 use codes_hq_model::State;
+use codes_hq_model::office::SEATS_AT_DESK;
 use codes_hq_model::config::Motion;
 use codes_hq_model::life::Lives;
 use geom::{Room, UX, UY, agent_foot, at, cell, desk_origin, rug};
@@ -88,8 +89,9 @@ pub enum Item {
     /// The dashed "add project" tile in a free cell.
     Ghost(Vec<(f32, f32)>, (f32, f32)),
     Bubble { cx: f32, top: f32, text: &'static str, bg: u32 },
-    /// The number under each of two agents; yellow when its terminal is open.
-    Badge { cx: f32, cy: f32, n: usize, on: bool },
+    /// The number under each of two agents, yellow when its terminal is
+    /// open, or "+N" for the agents beyond the two at the desk (D41).
+    Badge { cx: f32, cy: f32, text: String, on: bool },
     Plus { cx: f32, cy: f32 },
     Float { text: &'static str, x: f32, y: f32, alpha: f32 },
     /// A sleeper's "z z z", each smaller; `size` is the first z's (E9).
@@ -189,9 +191,19 @@ struct DeskInfo {
     name: String,
     state: State,
     accent: u32,
+    /// The agents sitting at the desk: at most two (D7).
     seats: Vec<Seat>,
+    /// The states of the agents beyond those two: the "+N" badge (D41).
+    more: Vec<State>,
     /// The desk lamp's colour, when a command runs or stopped there.
     lamp: Option<u32>,
+}
+
+impl DeskInfo {
+    /// One dot per agent on the label, those beyond the desk's two too.
+    fn dots(&self) -> Vec<u32> {
+        self.seats.iter().map(|s| s.state).chain(self.more.iter().copied()).map(theme::state_dot).collect()
+    }
 }
 
 /// A 3D tile: name, origin (1×), size (1×), from `assets/manifest.json`.
@@ -427,23 +439,31 @@ impl OfficeView {
             .iter()
             .map(|&i| {
                 let d = &hq.office.desks[i];
+                // Agents, then Claude started by hand in a terminal (D36).
+                let ids = hq.seat_ids(i);
+                let more = ids
+                    .iter()
+                    .skip(SEATS_AT_DESK)
+                    .map(|id| if d.agents.iter().any(|a| a.id == *id) { hq.agent_state(id) } else { hq.claude_in(id).unwrap_or(State::Idle) })
+                    .collect();
                 DeskInfo {
+                    more,
                     index: i,
                     missing: hq.is_missing(i),
                     name: d.name(),
                     state: hq.desk_state(i),
                     accent: hq.accent(i),
                     lamp: hq.lamp(i),
-                    // Agents, then Claude started by hand in a terminal (D36).
-                    seats: hq
-                        .seat_ids(i)
-                        .into_iter()
+                    seats: ids
+                        .iter()
+                        .take(SEATS_AT_DESK)
+                        .cloned()
                         .map(|id| match d.agents.iter().position(|a| a.id == id) {
                             Some(m) => {
                                 let a = &d.agents[m];
                                 Seat {
                                     state: hq.agent_state(&id),
-                                    avatar: a.avatar.or(d.avatars.get(m).copied().flatten()).unwrap_or(default_avatar).sprite_name(),
+                                    avatar: hq.avatar_for(a.avatar, d.avatars.get(m).copied().flatten(), &a.account).sprite_name(),
                                     outfit: hq.config.outfit(&a.account).sprite(),
                                     id,
                                 }
@@ -648,7 +668,15 @@ impl OfficeView {
                 hits.push(Hit { kind, shape: Shape::Rect(bx, by, size, size * 1.08) });
                 if two {
                     let on = selected == Some(d.index) && active == m;
-                    overlays.push(Item::Badge { cx: bx + size / 2., cy: by + size * 1.08 + 5. - 12.5, n: m + 1, on });
+                        let cy = by + size * 1.08 + 5. - 12.5;
+                    overlays.push(Item::Badge { cx: bx + size / 2., cy, text: (m + 1).to_string(), on });
+                    // The rest, after agent 2's number; a click opens agent 3.
+                    if m == 1 && !d.more.is_empty() {
+                        let on = selected == Some(d.index) && active >= 2;
+                        let cx_ = bx + size / 2. + 28.;
+                        overlays.push(Item::Badge { cx: cx_, cy, text: format!("+{}", d.more.len()), on });
+                        hits.push(Hit { kind: HitKind::Agent(d.index, 2), shape: Shape::Circle(cx_, cy, 14.) });
+                    }
                 }
                 if let Some((text, bg)) = theme::state_bubble(seat.state) {
                     let bob = if reduced { 0. } else { -7. * (0.5 - 0.5 * (t / 1.4 * std::f32::consts::TAU).cos()) };
@@ -675,7 +703,7 @@ impl OfficeView {
             } else {
                 (pal.label_empty, pal.label_empty_text)
             };
-            let dots = if on { d.seats.iter().map(|s| theme::state_dot(s.state)).collect() } else { vec![theme::state_dot(State::NoSession)] };
+            let dots = if on { d.dots() } else { vec![theme::state_dot(State::NoSession)] };
             let (lx, ly) = if two { (foot.0 + 5., foot.1 + 46.) } else { (foot.0, foot.1 + 1.) };
             // Roughly the painted label: 13-unit text, 8-unit dots (paint.rs).
             let (name, sub) = life::tag(d, pose);

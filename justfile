@@ -1,8 +1,5 @@
 # Codes HQ tasks. `just` lists them.
 
-# Where `just dev` puts its window.
-dev_ws := "12"
-
 default:
     @just --list
 
@@ -29,7 +26,9 @@ try folder account="claude": build
     ./target/release/codes-hq try {{folder}} --account {{account}}
 
 # The dev window: builds this checkout and (re)starts only the window with
-# the class codes-hq-dev, on Hyprland workspace WS (`just dev_ws=3 dev` for another). It
+# the class codes-hq-dev: on workspace 12 when an
+# external screen is plugged in, else on the laptop's workspace 3, or on
+# CODES_HQ_DEV_WS if that is set. It
 # has its own office, agents and herdr-core session (CODES_HQ_SESSION), so
 # the installed app is never touched. Its agents keep running across
 # restarts too. Extra arguments go to the app, e.g. `just dev --demo`.
@@ -44,8 +43,9 @@ dev *args:
     setsid ./target/debug/codes-hq {{args}} > "$CODES_HQ_HOME.log" 2>&1 < /dev/null &
     for _ in $(seq 100); do w=$(dev_window); [ -n "$w" ] && break; sleep 0.1; done
     [ -n "${w:-}" ] || { echo "The dev window didn't open; see $CODES_HQ_HOME.log"; exit 1; }
-    hyprctl dispatch "hl.dsp.window.move({ workspace = \"{{dev_ws}}\", follow = false, window = \"address:${w#* }\" })" > /dev/null
-    echo "Dev window on workspace {{dev_ws}}. Log: $CODES_HQ_HOME.log"
+    ws=${CODES_HQ_DEV_WS:-$(hyprctl monitors -j | jq -r 'if any(.[]; (.name | startswith("eDP")) | not) then 12 else 3 end')}
+    hyprctl dispatch "hl.dsp.window.move({ workspace = \"$ws\", follow = false, window = \"address:${w#* }\" })" > /dev/null
+    echo "Dev window on workspace $ws. Log: $CODES_HQ_HOME.log"
 
 # Install for this user: ~/.local/bin, the assets, the icon and the launcher
 # entry. `install` replaces files rather than writing into them, so it's

@@ -31,7 +31,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err(format!("{} is not a folder", folder.display()));
     }
 
-    let paths = Paths::from_env();
+    let paths = Paths::for_app();
     let config = Config::load_or_create(&paths.config_file())?;
     agents::write_hooks_file(&paths)?;
 

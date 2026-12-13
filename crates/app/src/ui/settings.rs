@@ -97,7 +97,7 @@ impl Root {
             .child(body)
     }
 
-    pub(super) fn settings_page(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn settings_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let pal = theme::pal();
         let settings = self.hq.read(cx).office.settings.clone();
         let pixel = settings.style == Style::Pixel;
@@ -208,7 +208,8 @@ impl Root {
             );
         let alerts = section("Alerts").child(panel().child(row("Sounds", "When an agent needs you or is done, or a command stops.", sounds, false)));
 
-        let body = div().flex().flex_col().gap(px(18.)).child(office).child(alerts);
+        let agents = self.agents_section(window, cx);
+        let body = div().flex().flex_col().gap(px(18.)).child(office).child(agents).child(alerts);
         self.page("settings-page", "Settings", "Saved as you change them", |this, window, cx| {
             this.set_settings(false, cx);
             this.focus_terminal(window, cx);
@@ -310,7 +311,7 @@ pub(super) fn panel() -> Div {
 }
 
 /// A setting's name and what it does.
-fn label(title: &'static str, note: impl Into<SharedString>) -> Div {
+pub(super) fn label(title: &'static str, note: impl Into<SharedString>) -> Div {
     div()
         .flex()
         .flex_col()

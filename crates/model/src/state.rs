@@ -665,4 +665,39 @@ mod tests {
         assert_eq!(no["hookSpecificOutput"]["decision"]["behavior"], "deny");
         assert!(no["hookSpecificOutput"]["decision"]["message"].is_string());
     }
+
+    // E6: what our OpenCode plugin sends, in Claude's shape, gives the
+    // same states (crates/model/opencode/index.js).
+    #[test]
+    fn an_opencode_turn() {
+        let at = |ms: u64, v: Value| Event::Hook(HookEvent::parse(&v, ms).expect("parses"));
+        let mut r = next(&AgentRecord::default(), &at(1, json!({"hook_event_name":"SessionStart"})));
+        assert_eq!(r.state, State::Idle);
+        r = next(&r, &at(2, json!({"hook_event_name":"UserPromptSubmit","session_id":"ses_1","prompt":"Fix the login\nand tests"})));
+        assert_eq!((r.state, r.task.as_deref()), (State::Working, Some("Fix the login")));
+        // session.execution.started right after: no prompt, the task stays.
+        r = next(&r, &at(3, json!({"hook_event_name":"UserPromptSubmit","session_id":"ses_1","prompt":""})));
+        assert_eq!(r.task.as_deref(), Some("Fix the login"));
+        // permission.asked for the shell.
+        r = next(&r, &at(4, json!({"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"npm test"}})));
+        assert_eq!((r.state, r.waiting.as_deref()), (State::NeedsYou, Some("Bash: npm test")));
+        assert_eq!(r.ask.as_ref().map(|a| a.verb.as_str()), Some("Run"));
+        // permission.replied: back to work, the question is gone.
+        r = next(&r, &at(5, json!({"hook_event_name":"PostToolUse"})));
+        assert_eq!((r.state, r.ask.is_none()), (State::Working, true));
+        // An older event that arrives late changes nothing.
+        assert_eq!(next(&r, &at(4, json!({"hook_event_name":"Stop"}))).state, State::Working);
+        // session.execution.succeeded.
+        r = next(&r, &at(6, json!({"hook_event_name":"Stop"})));
+        assert_eq!(r.state, State::Done);
+        // question.asked, then session.execution.failed.
+        r = next(&r, &at(7, json!({"hook_event_name":"Notification","notification_type":"elicitation_dialog","message":"Which database?"})));
+        assert_eq!((r.state, r.waiting.as_deref()), (State::NeedsYou, Some("Which database?")));
+        r = next(&r, &at(8, json!({"hook_event_name":"StopFailure","error":"Rate limited"})));
+        assert_eq!(r.waiting.as_deref(), Some("Rate limited"));
+        // session.execution.interrupted while working.
+        r = next(&r, &at(9, json!({"hook_event_name":"UserPromptSubmit","prompt":"again"})));
+        r = next(&r, &at(10, json!({"hook_event_name":"Notification","notification_type":"idle_prompt"})));
+        assert_eq!(r.state, State::Idle);
+    }
 }

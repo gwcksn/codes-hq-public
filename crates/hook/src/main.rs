@@ -1,4 +1,5 @@
-//! `codes-hq-hook`: Claude Code runs it with the event JSON on stdin.
+//! `codes-hq-hook`: Claude Code runs it with the event JSON on stdin, and
+//! so does our OpenCode plugin, in the same shape (E6).
 //!
 //! It must finish in a few milliseconds, print nothing and always exit 0:
 //! a broken hook must never disturb Claude. So every failure just stops.
@@ -38,7 +39,10 @@ fn run() -> Option<()> {
     let mut input = Vec::new();
     std::io::stdin().take(MAX_INPUT).read_to_end(&mut input).ok()?;
     let value: serde_json::Value = serde_json::from_slice(&input).ok()?;
-    let ms = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
+    // Our OpenCode plugin stamps the time it saw the event, so events it
+    // sends at once still apply in order (E6). Claude never sets it.
+    let ms = value.get("codes_hq_ms").and_then(serde_json::Value::as_u64).unwrap_or(now);
     let mut event = HookEvent::parse(&value, ms)?;
     // A question the office may answer gets its own key (E3).
     let key = match &mut event.kind {

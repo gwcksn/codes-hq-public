@@ -123,6 +123,16 @@ fn sheet(p: &Pose) -> (&'static str, bool) {
     (if cup { "idle" } else { "rest" }, p.spot.0 == Activity::Nap && doing(p))
 }
 
+/// The 3D picture: eyes open while walking, sipping or chatting; closed
+/// only when lying on the couch.
+fn sheet_3d(p: &Pose) -> (&'static str, bool) {
+    match sheet(p) {
+        (m, true) => (m, true),
+        ("idle", false) => ("sip", false),
+        (_, false) => ("walk", false),
+    }
+}
+
 /// The chat bubble of side `side` (0 or 1): on, fading, off, fading; the
 /// two take turns (design: `chat` 2.6 s).
 fn chat_alpha(t: f32, side: u8) -> f32 {
@@ -357,7 +367,7 @@ impl OfficeView {
             let foot = at(q.0, q.1, 0.);
             let seat = &d.seats[0];
             let hop = if walking(&pose) { -4. * (t * 9.).sin().abs() } else { 0. };
-            let (mood, lying) = sheet(&pose);
+            let (mood, lying) = sheet_3d(&pose);
             let name = format!("{}_{}_{mood}", seat.avatar, seat.outfit);
             if let Some(l) = self.image(ImageKey::Sheet { name, accent: d.accent, lying }, cx) {
                 let frame = (t * l.fps) as usize % l.frames.max(1);
@@ -610,5 +620,9 @@ mod tests {
         assert_eq!(sheet(&p(Activity::Nap, 1., false, true)), ("rest", true));
         assert_eq!(sheet(&p(Activity::Nap, 0.5, true, true)), ("rest", false));
         assert_eq!(sheet(&p(Activity::Water, 1., false, true)), ("rest", false));
+        assert_eq!(sheet_3d(&p(Activity::Nap, 1., false, true)), ("rest", true));
+        assert_eq!(sheet_3d(&p(Activity::Nap, 0.5, false, true)), ("walk", false));
+        assert_eq!(sheet_3d(&p(Activity::Coffee, 1., false, true)), ("sip", false));
+        assert_eq!(sheet_3d(&p(Activity::Water, 1., false, true)), ("walk", false));
     }
 }

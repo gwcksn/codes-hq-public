@@ -6,7 +6,8 @@
   python3 tools/export_sprites.py --root design/other cat   # draw from another copy of the prototype
   python3 tools/export_sprites.py --moods rest            # only these moods (after --root, before avatars)
 
-To add an avatar: draw it in both .dc.html files (same moods; 'rest' is idle without the mug), add it here to AV
+To add an avatar: draw it in both .dc.html files (same moods; 'rest' is idle without the mug,
+'walk' and 'sip' are rest and idle with open eyes, 3D only), add it here to AV
 and to Avatar in crates/model, then run this.
 """
 import sys,json,io,pathlib,threading,functools,http.server
@@ -28,10 +29,10 @@ def unpre(a):
 def split(k,w):
     """k,w: same picture with the tint black / white -> base, mask (grey = how much tint colour to add, premultiplied)"""
     k,w=premul(k),premul(w); m=np.clip((w-k)[...,:3].mean(-1),0,255); return k,m
-MOODS=ONLY or ('idle','working','needs','done','rest'); AV=tuple(args) or ('robot','cat','owl'); ACC=('claude','cwork')
+MOODS=ONLY or ('idle','working','needs','done','rest','walk','sip'); AV=tuple(args) or ('robot','cat','owl'); ACC=('claude','cwork')
 man=json.load(open(OUT+'manifest.json')); man3=man['sprites']['3d']['animations']; manp=man['sprites']['pixel']['animations']
-CONT=dict(idle=(3.2,24),rest=(3.2,24),working=(1.2,18),needs=(1.4,21),done=(1.3,20))
-DUR={'idle':{'3.4s':3.2,'2.6s':1.6,'2.4s':3.2},'rest':{'3.4s':3.2,'2.6s':1.6,'2.4s':3.2},'working':{'0.6s':.6,'1.1s':1.2,'0.3s':.3,'2.4s':1.2},'needs':{'3.4s':1.4,'0.7s':.7,'2.4s':1.4},'done':{'0.65s':.65,'1.3s':1.3,'1.5s':1.3,'1.1s':1.3,'2.4s':1.3}}
+CONT=dict(idle=(3.2,24),rest=(3.2,24),walk=(3.2,24),sip=(3.2,24),working=(1.2,18),needs=(1.4,21),done=(1.3,20))
+DUR={'idle':{'3.4s':3.2,'2.6s':1.6,'2.4s':3.2},'walk':{'3.4s':3.2,'2.6s':1.6,'2.4s':3.2},'sip':{'3.4s':3.2,'2.6s':1.6,'2.4s':3.2},'rest':{'3.4s':3.2,'2.6s':1.6,'2.4s':3.2},'working':{'0.6s':.6,'1.1s':1.2,'0.3s':.3,'2.4s':1.2},'needs':{'3.4s':1.4,'0.7s':.7,'2.4s':1.4},'done':{'0.65s':.65,'1.3s':1.3,'1.5s':1.3,'1.1s':1.3,'2.4s':1.3}}
 with sync_playwright() as p:
     b=p.chromium.launch(); g=b.new_page(viewport={'width':400,'height':400}); g.on('pageerror',lambda e:print('ERR',e))
     g.goto('http://127.0.0.1:%d/view.html?f=Agent'%srv.server_port+''); g.wait_for_timeout(500)
@@ -65,6 +66,7 @@ with sync_playwright() as p:
     for av in AV:
         for ac in ACC:
             for m in MOODS:
+                if m not in PD: continue  # walk, sip: 3D only
                 la=[]
                 for tint in ('#000000','#FFFFFF'):
                     mount('PixelAgent',dict(avatar=av,account=ac,mood=m,trim=tint,size=28),'0')

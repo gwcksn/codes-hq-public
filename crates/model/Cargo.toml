@@ -11,3 +11,4 @@ description = "Desks, agents, states and saved files. Pure Rust: no GPUI, no her
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+toml_edit.workspace = true

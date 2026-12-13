@@ -75,7 +75,7 @@ An empty room with a coffee corner. A card says "Your office is empty" / "Add a 
 ## 7. Terminal (right side)
 
 - Header: the agent's face with a pencil badge, project name, state, account, **End session**.
-- Tab strip: one tab per agent with its number and state, then **Add agent** (one agent), then terminal tabs and **+ Terminal** (§8a). **See both** (two agents) and **Agent + terminal** sit on the right.
+- Tab strip: one tab per agent with its number and state, then **Add agent** (up to nine agents, D41), then terminal tabs and **+ Terminal** (§8a). **See both** (two agents; **See all** from three) and **Agent + terminal** sit on the right.
 - Below it: the **real terminal**. Claude Code draws its own prompt and permission questions there. The prototype's fake prompt box and "Run this command?" card only stand in for that. Do not build them.
 - **End session** ends the program and keeps the desk. If agent 1 leaves while agent 2 is there, agent 2 becomes agent 1.
 - Focus: clicking the terminal, or selecting a desk, puts the keyboard in the terminal.
@@ -87,16 +87,14 @@ An empty room with a coffee corner. A card says "Your office is empty" / "Add a 
   - **In the same folder**: both edit the same files.
 - Then picking an account starts it.
 - If the folder isn't a git repository, "In its own copy" is disabled and says why.
-- The two agents sit side by side with number badges. The badge of the agent whose terminal is open is yellow.
+- The two agents sit side by side with number badges. The badge of the agent whose terminal is open is yellow. From a third agent on, a **+N** badge follows agent 2's number; clicking it opens agent 3, and it turns yellow while agent 3 or later is open (D41).
 - **See both** stacks both terminals (side by side when the terminal is below the office).
 - Two is the limit.
 
 ## 8a. Terminals at a desk (D19)
 
-- **+ Terminal** in the tab strip opens "New terminal at bakery". A desk with no agent has it too, on its "Who should sit here?" screen (D24). It asks:
-  - **Where**, only when an agent works in its own copy: the main folder (default) or that agent's copy.
-  - **Run**: empty opens your shell (`$SHELL`); a command, such as `flutter run`, runs through your login shell.
-- **Enter** or **Open** starts it; **Esc** or **Cancel** goes back.
+- **+ Terminal** in the tab strip opens your shell (`$SHELL`) at once in a new tab, with nothing to fill in (D43). A desk with no agent has it too, on its "Who should sit here?" screen (D24). It opens in the open agent's own copy if that agent has one, else in the desk folder.
+- Terminals that run a command only come from **Open in editor** (Files), and from command terminals saved before D43. Only they light the lamp, get the stopped card and offer **Run again** (below).
 - Each terminal gets a tab after the agents': `>_`, the command (or "Terminal"), how it's doing, and **×**. At most three per desk; they never take an agent's seat.
 - A terminal isn't an agent: no hooks, no agent states. What it shows comes only from herdr-core: running, or ended with an exit code.
 - **Claude started by hand in a terminal (D36):** while Claude Code runs in one of a desk's terminals (you typed `claude` in the shell), a character sits at the desk for it, after the desk's agents (two at most), with the default avatar in the casual outfit. Its state is Claude's own status report through herdr-core: working, idle, done, or "blocked" as needs you. It counts in the header, the desk's colour, the waiting bar and the alerts like an agent; done becomes idle once you've looked, and clicking it opens that terminal's tab. Meanwhile the tab and the pane's title row say `>_ claude Done ●` (its state and dot, like an agent tab) instead of "Terminal", and the waiting bar says "bakery · claude". When Claude exits (or is killed) the character leaves and the shell stays. Without hooks there is no "needs you" detail line.
@@ -193,7 +191,7 @@ All settings are saved.
 
 ## 12. Avatars (`09-change-avatar.png`)
 
-- **Robot**, **Ginger cat** and **Pink owl**.
+- **Robot**, **Ginger cat**, **Pink owl** and **Grey raccoon** (D42). Agents on an OpenCode account get the raccoon unless they have their own.
 - The face in the terminal header opens "Change avatar" for that agent. **Use for everyone** makes it the default and clears individual choices.
 - A desk remembers its avatars after a session ends.
 
@@ -207,4 +205,4 @@ All settings are saved.
 
 ## 14. Later, not now
 
-Agents talking to each other, **Open in browser** for a terminal that serves a local port, choosing a floor per project, moving desks by hand, more than two agents, other agents such as Codex and OpenCode, remote machines.
+Agents talking to each other, **Open in browser** for a terminal that serves a local port, choosing a floor per project, moving desks by hand, other agents such as Codex and OpenCode, remote machines.

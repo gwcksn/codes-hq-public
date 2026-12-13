@@ -1,6 +1,7 @@
 //! The window: office on the left, the selected agent's terminal on the
 //! right (or below, under 900 px), with a divider between (SPEC §1).
 
+mod accounts;
 mod answer;
 mod dialogs;
 mod floors;
@@ -37,9 +38,6 @@ pub struct Root {
     terms: Vec<(String, codes_hq_backend::TerminalId, Entity<TermView>, Subscription)>,
     /// Commands attached in the background (D19), not on screen.
     kept: Vec<(String, codes_hq_backend::TerminalId, Entity<TermView>, Subscription)>,
-    /// New terminal: the command being typed, and its field's focus.
-    cmd: String,
-    cmd_focus: gpui::FocusHandle,
     term_font: SharedString,
     term_size: f32,
     office: Entity<OfficeView>,
@@ -69,6 +67,9 @@ pub struct Root {
     floor_field: Option<floors::FloorField>,
     floor_text: String,
     floor_focus: gpui::FocusHandle,
+    /// Settings › Agents: the Add an agent form while it's open (E6).
+    agent_form: Option<accounts::AgentForm>,
+    agent_focus: gpui::FocusHandle,
     /// The display's scale factor, for sharp pixel characters.
     scale_factor: f32,
     /// A notification was clicked: the agent to open.
@@ -120,8 +121,6 @@ impl Root {
             hq,
             terms: Vec::new(),
             kept: Vec::new(),
-            cmd: String::new(),
-            cmd_focus: cx.focus_handle(),
             term_font,
             term_size,
             work,
@@ -139,6 +138,8 @@ impl Root {
             floor_field: None,
             floor_text: String::new(),
             floor_focus: cx.focus_handle(),
+            agent_form: None,
+            agent_focus: cx.focus_handle(),
             scale_factor: window.scale_factor(),
             clicked,
             _observe: observe,
@@ -286,8 +287,9 @@ impl Root {
                 };
                 self.office_event(&OfficeEvent::Pick(d), window, cx);
             }
-            k @ ("1" | "!" | "2" | "@") if selected.is_some() => {
-                let seat = if matches!(k, "1" | "!") { 0 } else { 1 };
+            // 1 to 9, or what Shift makes of them on a US layout.
+            k if selected.is_some() && agent_key(k).is_some() => {
+                let seat = agent_key(k).unwrap_or_default();
                 if seat < seats {
                     self.office_event(&OfficeEvent::PickAgent(selected.unwrap(), seat), window, cx);
                 }
@@ -358,13 +360,7 @@ impl Root {
     /// Puts the keyboard in the open agent's terminal.
     fn focus_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_term(window, cx);
-        let hq = self.hq.read(cx);
-        if hq.adding_term {
-            let focus = self.cmd_focus.clone();
-            window.focus(&focus, cx);
-            return;
-        }
-        let active = hq.current();
+        let active = self.hq.read(cx).current();
         if let Some((_, _, view, _)) = self.terms.iter().find(|t| Some(&t.0) == active.as_ref()) {
             let focus = view.read(cx).focus_handle().clone();
             window.focus(&focus, cx);
@@ -937,21 +933,31 @@ impl Root {
             let room = d.terminals.len() < codes_hq_model::office::MAX_TERMINALS_PER_DESK;
             (hq.adding_agent && !d.agents.is_empty(), hq.own_copy, hq.git.get(&d.path).copied(), room)
         };
-        let (starting, missing, last, path, accent, avatar, mut accounts) = {
+        let (starting, missing, last, path, accent, mut accounts) = {
             let hq = self.hq.read(cx);
             let d = &hq.office.desks[desk];
-            let accounts: Vec<_> = hq.config.accounts.iter().map(|(k, a)| (k.clone(), a.label.clone(), hq.config.outfit(k))).collect();
+            // Accounts turned off in Settings › Agents aren't offered (E6).
+            // Another program says so on its card: "OpenCode · Work".
+            let accounts: Vec<_> = hq
+                .config
+                .enabled_accounts()
+                .map(|(k, a)| {
+                    let label = if a.program.is_claude() || a.label == a.program.label() { a.label.clone() } else { format!("{} \u{b7} {}", a.program.label(), a.label) };
+                    // OpenCode's own character on its card (D42), the desk's avatar elsewhere.
+                    let avatar = hq.avatar_for(None, d.avatars.first().copied().flatten(), k).sprite_name();
+                    (k.clone(), label, hq.config.outfit(k), avatar)
+                })
+                .collect();
             (
                 hq.is_starting(desk),
                 hq.is_missing(desk),
                 d.last_account.clone(),
                 crate::add::tilde(&d.path),
                 hq.accent(desk),
-                d.avatars[0].unwrap_or(hq.office.settings.avatar).sprite_name(),
                 accounts,
             )
         };
-        accounts.sort_by_key(|(k, _, _)| (k != "claude", k.clone()));
+        accounts.sort_by_key(|(k, _, _, _)| (k != "claude", k.clone()));
         let name = self.hq.read(cx).office.desks[desk].name();
         // A second agent gets the partner colour and doesn't show "last used".
         let accent = if joining { theme::partner_accent(accent) } else { accent };
@@ -966,7 +972,7 @@ impl Root {
             "Who should sit here?".into()
         };
         let mut cards = div().flex().gap(px(14.));
-        for (key, label, outfit) in accounts {
+        for (key, label, outfit, avatar) in accounts {
             let is_last = last.as_deref() == Some(key.as_str());
             let note = if is_last { format!("{} · last used", label.trim_end_matches(" account")) } else { label };
             let face = self.character(Who(avatar, outfit.sprite(), "idle", accent), 110., None, cx);
@@ -1038,7 +1044,7 @@ impl Root {
                     .text_color(rgb(theme::pal().term_text))
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(theme::pal().term_panel)))
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_new_terminal(window, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_shell(window, cx)))
                     .child(div().font_family(FONT_MONO).text_size(px(13.)).text_color(rgb(theme::pal().term_muted)).child(">_"))
                     .child("Terminal"),
             );
@@ -1206,7 +1212,7 @@ impl Root {
         }
         let chip = terminals::tab_chip;
         // Changes or Files open: no agent or terminal tab is the open one.
-        let adding = hq.adding_agent || hq.adding_term || hq.on_work();
+        let adding = hq.adding_agent || hq.on_work();
         let mut strip = div()
             .flex_none()
             .flex()
@@ -1294,14 +1300,14 @@ impl Root {
                 this.focus_terminal(window, cx);
             })));
         }
-        if d.agents.len() >= codes_hq_model::office::MAX_AGENTS_PER_DESK {
+        if d.agents.len() > 1 {
             views = views.child(
                 chip("see-both".into(), hq.see_both)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.hq.update(cx, |hq, cx| hq.toggle_see_both(cx));
                         this.focus_terminal(window, cx);
                     }))
-                    .child("See both"),
+                    .child(if d.agents.len() > 2 { "See all" } else { "See both" }),
             );
         }
         if !d.agents.is_empty() && !d.terminals.is_empty() {
@@ -1444,13 +1450,11 @@ impl Root {
             };
             (hq.selected, conn_msg, hq.notice.clone())
         };
-        let (adding_term, on_work) = { let hq = self.hq.read(cx); (hq.adding_term, hq.on_work()) };
+        let on_work = self.hq.read(cx).on_work();
         let body = if let Some((title, body)) = conn_msg {
             Self::message(title, body)
         } else if on_work {
             self.work.clone().into_any_element()
-        } else if let (true, Some(desk)) = (adding_term, selected) {
-            self.new_terminal(desk, cx)
         } else if !self.terms.is_empty() {
             self.panes(stack, cx)
         } else if let Some(desk) = selected {
@@ -1577,7 +1581,7 @@ impl Render for Root {
         // The sky runs behind the header, the room and the waiting rows (D20);
         // the room paints the lowest band, which the waiting rows continue.
         let sky = theme::pal().sky;
-        let office = if self.floors_open { self.floors_page(window, cx) } else if settings_open { self.settings_page(cx) } else { div()
+        let office = if self.floors_open { self.floors_page(window, cx) } else if settings_open { self.settings_page(window, cx) } else { div()
             .size_full()
             .flex()
             .flex_col()
@@ -1709,4 +1713,11 @@ fn branch_icon(b: gpui::Bounds<gpui::Pixels>, window: &mut Window) {
     if let Ok(path) = p.build() {
         window.paint_path(path, rgb(theme::pal().term_muted));
     }
+}
+
+/// Ctrl+Shift+1…9: the agent number a key stands for, from 0. With Shift
+/// held the key may arrive as the symbol above the digit.
+fn agent_key(k: &str) -> Option<usize> {
+    let i = ["1", "2", "3", "4", "5", "6", "7", "8", "9"].iter().position(|d| *d == k);
+    i.or_else(|| ["!", "@", "#", "$", "%", "^", "&", "*", "("].iter().position(|d| *d == k))
 }

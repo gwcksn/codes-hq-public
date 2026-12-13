@@ -1,12 +1,12 @@
 //! Plain terminals at a desk (D19): their tabs, their pane's title row and
-//! "New terminal". The state lives in `Hq`; this only draws and forwards.
+//! "+ Terminal" (D43). The state lives in `Hq`; this only draws and forwards.
 
 use super::Root;
 use crate::hq::{LAMP_RUNNING, LAMP_STOPPED, Run};
 use crate::theme::{self, FONT_MONO, FONT_TERM_UI};
 use codes_hq_model::office::MAX_TERMINALS_PER_DESK;
 use gpui::{
-    AnyElement, Context, Div, ElementId, FontWeight, KeyDownEvent, SharedString, Stateful, Window, div, prelude::*, px, rgb,
+    AnyElement, Context, Div, ElementId, FontWeight, Stateful, Window, div, prelude::*, px, rgb,
 };
 
 /// A tab in herdr's style; `on` is the open one.
@@ -98,7 +98,7 @@ impl Root {
     pub(super) fn terminal_tabs(&self, mut strip: Div, desk: usize, cx: &mut Context<Self>) -> Div {
         let hq = self.hq.read(cx);
         let Some(d) = hq.office.desks.get(desk) else { return strip };
-        let adding = hq.adding_agent || hq.adding_term || hq.on_work();
+        let adding = hq.adding_agent || hq.on_work();
         for (t, slot) in d.terminals.iter().enumerate() {
             let on = !adding && hq.term == t && (hq.on_term || hq.split || d.agents.is_empty());
             // Claude started here by hand shows as Claude, with its state (D36).
@@ -141,8 +141,8 @@ impl Root {
         }
         if d.terminals.len() < MAX_TERMINALS_PER_DESK && !hq.is_missing(desk) {
             strip = strip.child(
-                tab_chip("add-term".into(), hq.adding_term)
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_new_terminal(window, cx)))
+                tab_chip("add-term".into(), false)
+                    .on_click(cx.listener(|this, _, window, cx| this.open_shell(window, cx)))
                     .child(div().text_size(px(16.)).child("+"))
                     .child("Terminal"),
             );
@@ -200,171 +200,15 @@ impl Root {
             .into_any_element()
     }
 
-    /// "New terminal at …": where (when an agent has its own copy) and
-    /// what to run. Empty runs your shell.
-    pub(super) fn new_terminal(&self, desk: usize, cx: &mut Context<Self>) -> AnyElement {
-        let hq = self.hq.read(cx);
-        let Some(d) = hq.office.desks.get(desk) else { return div().into_any_element() };
-        let copies: Vec<(usize, String)> =
-            d.agents.iter().enumerate().filter_map(|(m, a)| Some((m, a.worktree.clone()?))).collect();
-        let term_in = hq.term_in.clone();
-        // Opening the form puts the keys here (focus_terminal).
-        let focused = true;
-        let place = |id: ElementId, on: bool, label: String| {
-            tab_chip(id, on).border_color(rgb(if on { theme::pal().term_focus } else { theme::pal().term_border })).child(label)
-        };
-        let mut wheres = div().flex().flex_wrap().gap(px(6.)).child(
-            place("in-main".into(), term_in.is_none(), format!("Main folder · {}", d.name())).on_click(cx.listener(
-                |this, _, window, cx| {
-                    this.hq.update(cx, |hq, cx| hq.set_term_in(None, cx));
-                    this.focus_terminal(window, cx);
-                },
-            )),
-        );
-        for (m, w) in copies.iter().cloned() {
-            let on = term_in.as_deref() == Some(w.as_str());
-            wheres = wheres.child(place(("in-copy", m).into(), on, format!("Agent {}'s own copy", m + 1)).on_click(cx.listener(
-                move |this, _, window, cx| {
-                    this.hq.update(cx, |hq, cx| hq.set_term_in(Some(w.clone()), cx));
-                    this.focus_terminal(window, cx);
-                },
-            )));
-        }
-        let text: SharedString = if self.cmd.is_empty() {
-            "Your shell. Or type a command, like flutter run".into()
-        } else {
-            self.cmd.clone().into()
-        };
-        let field = div()
-            .id("command")
-            .track_focus(&self.cmd_focus)
-            .on_key_down(cx.listener(Self::command_key))
-            .on_click(cx.listener(|this, _, window, cx| {
-                let f = this.cmd_focus.clone();
-                window.focus(&f, cx);
-            }))
-            .h(px(36.))
-            .px_3()
-            .flex()
-            .items_center()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(rgb(if focused { theme::pal().term_focus } else { theme::pal().term_border }))
-            .bg(rgb(theme::pal().term_bg))
-            .font_family(FONT_MONO)
-            .text_size(px(13.))
-            .cursor_text();
-        // The caret sits where the next letter goes: before the placeholder
-        // while the field is empty, after the command once there is one.
-        let caret = |gap: gpui::Pixels| div().flex_none().w(px(7.)).h(px(15.)).ml(gap).bg(rgb(theme::pal().term_fg));
-        let field = if self.cmd.is_empty() {
-            field
-                .when(focused, |f| f.child(caret(px(0.))).child(div().w(px(6.))))
-                .child(div().text_color(rgb(theme::pal().term_muted)).child(text))
-        } else {
-            field.child(div().text_color(rgb(theme::pal().term_fg)).child(text)).when(focused, |f| f.child(caret(px(1.))))
-        };
-        let label = |t: &'static str| div().text_size(px(12.)).text_color(rgb(theme::pal().term_muted)).child(t);
-        div()
-            .size_full()
-            .p_5()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .bg(rgb(theme::pal().term_ground))
-            .font_family(FONT_TERM_UI)
-            .text_size(px(13.))
-            .text_color(rgb(theme::pal().term_text))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(format!("New terminal at {}", d.name())))
-                    .child(
-                        div()
-                            .text_color(rgb(theme::pal().term_muted))
-                            .child("It keeps running when you close Codes HQ. Close it from its tab."),
-                    ),
-            )
-            .when(!copies.is_empty(), |c| c.child(div().flex().flex_col().gap(px(6.)).child(label("Where")).child(wheres)))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(label("Run"))
-                    .child(field)
-                    .child(label("A command lights a lamp on the desk: green while it runs, red if it stops.")),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .child(
-                        tab_chip("open-term".into(), true)
-                            .bg(rgb(theme::pal().term_focus))
-                            .border_color(rgb(theme::pal().term_focus))
-                            .text_color(rgb(theme::pal().term_chrome))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .on_click(cx.listener(move |this, _, window, cx| this.open_new_terminal(desk, window, cx)))
-                            .child("Open"),
-                    )
-                    .child(tab_chip("cancel-term".into(), false).border_color(rgb(theme::pal().term_border)).on_click(cx.listener(
-                        |this, _, window, cx| {
-                            this.hq.update(cx, |hq, cx| hq.toggle_adding_term(cx));
-                            this.focus_terminal(window, cx);
-                        },
-                    )).child("Cancel")),
-            )
-            .into_any_element()
-    }
-
-    fn open_new_terminal(&mut self, desk: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let command = std::mem::take(&mut self.cmd);
+    /// "+ Terminal" (D43): opens your shell at once, from the tab strip or
+    /// an empty desk (D24), in the open agent's own copy if it has one,
+    /// else the desk folder (like Changes and Files, D28).
+    pub(super) fn open_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hq.update(cx, |hq, cx| {
-            let place = hq.term_in.clone();
-            hq.start_terminal(desk, Some(command), place, cx);
+            let Some(desk) = hq.selected else { return };
+            let worktree = hq.desk_agent(desk).and_then(|a| a.worktree.clone());
+            hq.start_terminal(desk, None, worktree, cx);
         });
         self.focus_terminal(window, cx);
-    }
-
-    /// "+ Terminal": opens the New terminal form with an empty field, or
-    /// closes it. From the tab strip, or from an empty desk (D24).
-    pub(super) fn toggle_new_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.cmd.clear();
-        self.hq.update(cx, |hq, cx| hq.toggle_adding_term(cx));
-        self.focus_terminal(window, cx);
-    }
-
-    /// Typing in the command field: a single line, Enter opens, Esc cancels.
-    fn command_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let k = &ev.keystroke;
-        let m = &k.modifiers;
-        match k.key.as_str() {
-            "enter" => {
-                if let Some(desk) = self.hq.read(cx).selected {
-                    self.open_new_terminal(desk, window, cx);
-                }
-            }
-            "escape" => {
-                self.hq.update(cx, |hq, cx| hq.toggle_adding_term(cx));
-                self.focus_terminal(window, cx);
-            }
-            "backspace" => {
-                self.cmd.pop();
-            }
-            "v" if m.control => {
-                if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                    self.cmd.push_str(text.lines().next().unwrap_or_default());
-                }
-            }
-            _ => match &k.key_char {
-                Some(c) if !m.control && !m.alt && !m.platform => self.cmd.push_str(c),
-                _ => return,
-            },
-        }
-        cx.stop_propagation();
-        cx.notify();
     }
 }

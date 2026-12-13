@@ -110,13 +110,32 @@ herdr-core starts programs from the **login** environment, not the app's. So the
 
 Write this as one pure function, `fn next(state, event) -> state`, in `model`, with a test per row.
 
+### OpenCode (E6, D38)
+
+The plugin is `crates/model/opencode/index.js`. At every start the app writes it, with this build's hook path filled in, to `opencode-plugin/` in the state folder (`index.js` and `package.json`: OpenCode 2.5 only loads a folder). An OpenCode account starts as `<command> --standalone` with `OPENCODE_CONFIG_CONTENT={"plugin":["file://…/opencode-plugin"]}`, which OpenCode adds on top of the user's own config. The plugin uses OpenCode's v2 plugin shape (`export default {id, setup}`) and pipes Claude-shaped JSON to `codes-hq-hook`, stamped with `codes_hq_ms` (the time it saw the event) so events sent together still apply in order:
+
+| OpenCode | Sent as |
+|---|---|
+| plugin start | `SessionStart` |
+| `prompt` hook, `session.execution.started` | `UserPromptSubmit` (the prompt's first line; empty keeps the task) |
+| `permission.asked` (`action`, `resources`) | `PermissionRequest`; `shell` → `Bash` with the command, `edit` / `write` → the file |
+| `question.asked` | `Notification` `elicitation_dialog` |
+| `permission.replied`, `question.replied`, `question.rejected` | `PostToolUse` |
+| `session.execution.succeeded` | `Stop` |
+| `session.execution.failed` | `StopFailure` with the error |
+| `session.execution.interrupted` | `Notification` `idle_prompt` |
+
+Only top-level sessions count (`ctx.session.get` has no `parentID`), except permission questions, like Claude's subagents. For a permission question the plugin keeps the hook running; when the hook prints the office's answer (D37), the plugin calls `ctx.permission.reply({sessionID, requestID, decision: "once" | "reject"})`. OpenCode's own prompt stays usable, and answering there sends `permission.replied`, which ends the hook's wait as for Claude.
+
+An `other` account gets no hooks and no plugin. Its record stays idle from the start until herdr-core says `finished`.
+
 ## A second agent in its own copy
 
-Add `--worktree <name>` to Claude's arguments, with a short unique name such as `bakery-2`. Claude Code creates the worktree and the branch itself. Only offer it when `git -C <folder> rev-parse` succeeds. Never delete a worktree from this app.
+Add `--worktree <name>` to Claude's arguments, with a short unique name such as `bakery-2`. Claude Code creates the worktree and the branch itself. For a program without such a flag (OpenCode, D39) the app runs `git worktree add -b <name> .claude/worktrees/<name>` in the background and starts the program there, with the same `worktree` label. Only offer it when `git -C <folder> rev-parse` succeeds. Never delete a worktree from this app.
 
 ## A dev copy beside the installed app
 
-`CODES_HQ_SESSION` names the herdr-core session (default `codes-hq`). `just dev` sets it to `codes-hq-dev` and `CODES_HQ_HOME` to `~/.local/share/codes-hq-dev`, and the window's app id becomes `codes-hq-dev` ("Codes HQ (dev)"). The dev copy then has its own office, agents, states and hooks file, and can't see or end the installed app's agents. Both apps can run at once.
+`CODES_HQ_SESSION` names the herdr-core session (default `codes-hq`). `just dev` sets it to `codes-hq-dev` and `CODES_HQ_HOME` to `~/.local/share/codes-hq-dev`, and the window's app id becomes `codes-hq-dev` ("Codes HQ (dev)"). The dev copy then has its own office, agents, states and hooks file, and can't see or end the installed app's agents. Both apps can run at once. The app reads its folders with `Paths::for_app`, which ignores `CODES_HQ_STATE_DIR`: every agent's terminal has that variable (for the hook), so a dev copy or `codes-hq try` started from an agent's terminal used to write to the main app's state. Only the hook uses `Paths::from_env`.
 
 ## Terminals at a desk (D19)
 
@@ -143,6 +162,14 @@ command = ["claude"]
 # env = { CLAUDE_CONFIG_DIR = "/home/you/.claude-work" }
 # outfit = "tie"      # "casual" or "tie" (D27); left out, accounts take turns
 
+# Another program (D38). `program` is "claude" (left out), "opencode" or
+# "other"; `enabled = false` hides it from new agents. Settings › Agents
+# writes these with toml_edit, keeping comments (D40).
+# [accounts.opencode]
+# label = "OpenCode"
+# program = "opencode"
+# command = ["opencode"]
+
 [terminal]
 font = "Lilex"
 size = 12
@@ -152,10 +179,11 @@ size = 12
 
 | File | Content |
 |---|---|
-| `~/.config/codes-hq/config.toml` | Accounts, terminal font, motion. Edited by hand |
+| `~/.config/codes-hq/config.toml` | Accounts, terminal font, motion. Edited by hand, and by Settings › Agents (D40) |
 | `~/.local/state/codes-hq/office.json` | Desks in order, last account, avatars, settings, divider position |
 | `~/.local/state/codes-hq/agents/<id>.json` | Last reported state of each agent |
 | `~/.local/state/codes-hq/hooks.json` | Generated |
+| `~/.local/state/codes-hq/opencode-plugin/` | Generated: our OpenCode plugin (E6) |
 
 At startup: load `office.json`, call `list()` for terminals with our label, match them to desks by agent id, then read the state files. A terminal without a desk gets its desk back from its folder.
 

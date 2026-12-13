@@ -40,3 +40,14 @@ Checked on 2026-12-10 by reading the source and docs. Nothing here was compiled 
 - **herdr-core starts programs with the login PATH**: `cwork` (`~/.local/bin/cwork`) and `claude` both resolve inside it.
 - The first time Claude runs in a new folder it asks whether to trust it. That shows up in the terminal like any other prompt, before any hook fires.
 - Hyprland stops frame callbacks for a window on a hidden workspace, and GPUI then paints nothing (0 fps measured). The 15 fps timer still runs, so M8's "no work while hidden" still has to stop the timer.
+
+## Verified for OpenCode, E6 (2026-12-11, OpenCode 2.5.1 from Arch's `opencode` package)
+
+- **Our plugin reaches OpenCode without touching `~/.config/opencode`:** `OPENCODE_CONFIG_CONTENT='{"plugin":["file:///…/dir"]}'` is added as one more config layer on top of the user's own (`opencode debug config` lists it last; their models and providers stay).
+- **A plugin must be a folder,** not a `.js` file ("configured plugin path must be a directory"). A folder with `package.json` (`"type": "module"`, `"main": "index.js"`) and `index.js` loads.
+- **2.5.1 calls the v2 shape only:** `export default { id, setup }`, where `setup(ctx)` returns a dispose function. The v1 hooks (`server`, `event`, `"permission.ask"`) from `@opencode-ai/plugin` 1.x are not called. `ctx` has `event.subscribe({signal})` (an async iterator of `{type, data}`), `session.hook("prompt", fn)`, `permission.{hook,list,get,reply,assert}`, `session.interrupt`, and more.
+- **`--standalone` runs a private server inside the terminal's process,** so the plugin sees the terminal's env (`CODES_HQ_AGENT` arrived). Without it, sessions run in a shared background service.
+- **Events seen:** `prompt` hook `{sessionID, prompt: {text}}`, then `session.execution.started`; `permission.asked {id, sessionID, action: "shell", resources: [command], save, source}`; `permission.replied {sessionID, requestID, reply: "once" | "reject"}`; `session.tool.failed`; `session.execution.succeeded` at the end of a turn. The binary also has `session.execution.failed`, `session.execution.interrupted` and `question.asked` / `question.replied` / `question.rejected` (not triggered in the test). `session.usage.updated` carries cost and tokens (for E7).
+- **The plugin can answer a question while OpenCode's own prompt is on screen:** `ctx.permission.reply({sessionID, requestID, decision: "once"})` ran the command, and `permission.replied` followed. So the office can answer (D37) and the terminal still works.
+- **By default OpenCode asks nothing** (no `permission` rules in Gilang's config allow every tool), so "needs you" only appears for rules set to `"ask"` and for the question tool. `opencode run` (non-interactive) rejects every question by itself.
+- **`opencode run` reads stdin:** a piped diff plus a prompt argument works for Generate message. Its output starts with a `> agent · model` line to drop.

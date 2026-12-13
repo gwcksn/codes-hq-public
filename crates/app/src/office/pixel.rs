@@ -188,7 +188,7 @@ impl OfficeView {
             } else {
                 (pal.label_empty, pal.label_empty_text)
             };
-            let dots = if on { d.seats.iter().map(|s| theme::state_dot(s.state)).collect() } else { vec![theme::state_dot(State::NoSession)] };
+            let dots = if on { d.dots() } else { vec![theme::state_dot(State::NoSession)] };
             let pose = self.away(d, t);
             let (name, sub) = super::life::tag(d, pose);
             items.push(Item::PxTag {
@@ -256,6 +256,27 @@ impl OfficeView {
                         max_chars: 2,
                         lamp: None,
                     });
+                    // The agents beyond the two, after agent 2's number (D41).
+                    if m == 1 && !d.more.is_empty() {
+                        let lit = me && active >= 2;
+                        items.push(Item::PxTag {
+                            x: ax + 25.,
+                            y: ay + 33.,
+                            centred: true,
+                            text: format!("+{}", d.more.len()),
+                            font: 23.,
+                            lh: 18.,
+                            pad: (4., 0., 0.),
+                            bg: if lit { theme::SELECTED } else { 0xFFFFFF },
+                            fg: theme::INK,
+                            dots: vec![],
+                            struck: false,
+                            min_w: 24.,
+                            max_chars: 3,
+                            lamp: None,
+                        });
+                        hits.push(Hit { kind: HitKind::Agent(d.index, 2), shape: Shape::Rect(ax + 20., ay + 33., 10., 7.) });
+                    }
                 }
                 if let Some((text, bg)) = pixel_bubble(seat.state) {
                     let needs = seat.state == State::NeedsYou;

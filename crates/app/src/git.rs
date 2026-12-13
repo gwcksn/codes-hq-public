@@ -2,7 +2,7 @@
 //! here blocks: call it through `cx.background_executor().spawn`, never on
 //! the UI thread. What git prints is read by `codes_hq_model::git`.
 
-use codes_hq_model::Account;
+use codes_hq_model::{Account, Program};
 use codes_hq_model::git::{self, Counts, FileDiff, Status};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -43,6 +43,13 @@ fn complaint(stderr: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
     let line = text.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("git failed");
     line.trim_start_matches("fatal: ").trim_start_matches("error: ").to_string()
+}
+
+/// Makes an agent's own copy for a program that can't (D39): a new branch
+/// `name` at the current commit, checked out at `dir`. Never removed by the
+/// app, like Claude's.
+pub fn add_worktree(folder: &Path, dir: &Path, name: &str) -> Result<(), String> {
+    run(git(folder).args(["worktree", "add", "-b", name]).arg(dir)).map(|_| ())
 }
 
 /// A folder's changes, as the Changes list shows them.
@@ -204,10 +211,17 @@ pub fn generate_message(folder: &Path, account: &Account) -> Result<String, Stri
     let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/bash".into());
     let mut c = Command::new(shell);
     // "$@" keeps every argument as it is: no quoting to get wrong.
-    c.args(["-lc", "exec \"$@\"", "codes-hq-message"])
-        .args(&account.command)
-        .args(["-p", "--model", "claude-haiku-5-5", "--tools", "", "--no-session-persistence", &prompt])
-        .envs(&account.env)
+    c.args(["-lc", "exec \"$@\"", "codes-hq-message"]).args(&account.command);
+    match account.program {
+        Program::Opencode => {
+            // Its own model; a private server, and a session kept out of the lists (E6).
+            c.args(["run", "--standalone", "--archived", &prompt]);
+        }
+        _ => {
+            c.args(["-p", "--model", "claude-haiku-5-5", "--tools", "", "--no-session-persistence", &prompt]);
+        }
+    }
+    c.envs(&account.env)
         .current_dir(folder)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -225,10 +239,38 @@ pub fn generate_message(folder: &Path, account: &Account) -> Result<String, Stri
     if msg.is_empty() { Err("The account wrote no message".into()) } else { Ok(msg) }
 }
 
-/// Takes off fences and quotes a model sometimes adds anyway.
+/// Takes off fences and quotes a model sometimes adds anyway, and what
+/// `opencode run` prints around the answer: colour codes and its
+/// `> agent · model` line.
 fn clean_message(text: &str) -> String {
-    let lines: Vec<&str> = text.trim().lines().filter(|l| !l.trim_start().starts_with("```")).collect();
+    let text = strip_ansi(text);
+    let lines: Vec<&str> = text
+        .trim()
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("```"))
+        .filter(|l| !(l.starts_with("> ") && l.contains(" · ")))
+        .collect();
     lines.join("\n").trim().trim_matches('"').trim().to_string()
+}
+
+/// Drops terminal escape codes (`ESC [ … letter`).
+fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.next() == Some('[') {
+                for c in chars.by_ref() {
+                    if c.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// The files of a folder for the Files tree: git's list (ignored files left
@@ -323,6 +365,21 @@ mod tests {
         (work, base)
     }
 
+    // D39: the office makes the copy for OpenCode, where Claude would.
+    #[test]
+    fn worktree_for_a_program_that_cant() {
+        let (work, base) = repo("worktree");
+        let dir = crate::agents::worktree_dir(&work, "work-a7f3c2");
+        add_worktree(&work, &dir, "work-a7f3c2").unwrap();
+        assert!(dir.join("a.rs").is_file());
+        let s = snapshot(&dir, false).unwrap();
+        assert_eq!(s.status.branch.as_deref(), Some("work-a7f3c2"));
+        assert_eq!(snapshot(&work, true).unwrap().status.count(), 0, "the copy doesn't show in the desk's changes");
+        // The same name again is git's error, said plainly.
+        assert!(add_worktree(&work, &dir, "work-a7f3c2").is_err());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
     #[test]
     fn stage_unstage_commit_and_push() {
         let (work, base) = repo("flow");
@@ -389,6 +446,8 @@ mod tests {
     fn messages_lose_fences() {
         assert_eq!(clean_message("```\nAdd b\n\nWhy.\n```\n"), "Add b\n\nWhy.");
         assert_eq!(clean_message("\"Fix it\""), "Fix it");
+        // What `opencode run` prints around the answer (E6).
+        assert_eq!(clean_message("\u{1b}[0m\n> build \u{b7} MiniMax-M4\nAdd login\n"), "Add login");
     }
 
     #[test]

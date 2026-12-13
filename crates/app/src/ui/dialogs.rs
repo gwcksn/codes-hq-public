@@ -18,6 +18,7 @@ fn avatar_title(a: Avatar) -> &'static str {
         Avatar::Robot => "Robot",
         Avatar::Cat => "Ginger cat",
         Avatar::Owl => "Pink owl",
+        Avatar::Opencode => "Grey raccoon",
     }
 }
 

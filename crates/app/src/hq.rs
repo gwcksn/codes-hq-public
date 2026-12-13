@@ -126,10 +126,6 @@ pub struct Hq {
     pub term: usize,
     /// The open agent and terminal `term` side by side (SPEC §8).
     pub split: bool,
-    /// "New terminal" is showing for the selected desk.
-    pub adding_term: bool,
-    /// New terminal: in this agent's own copy rather than the desk folder.
-    pub term_in: Option<String>,
     /// Whether a desk folder is a git repository (`None` while checking).
     pub git: HashMap<PathBuf, bool>,
     /// Panes, Changes or Files (D28).
@@ -266,6 +262,51 @@ impl Hq {
         cx.notify();
     }
 
+    /// Settings › Agents (E6, D40): turns an account on or off in
+    /// `config.toml`, in the background. One always stays on.
+    pub fn set_account_enabled(&mut self, key: String, on: bool, cx: &mut Context<Self>) {
+        if !on && self.config.enabled_accounts().all(|(k, _)| *k == key) {
+            self.notice = Some("Keep at least one account on".into());
+            return cx.notify();
+        }
+        let file = self.paths.config_file();
+        self.edit_config(cx, move || codes_hq_model::Config::edit_file(&file, |doc| codes_hq_model::config::set_enabled(doc, &key, on)));
+    }
+
+    /// Settings › Agents: adds an account after checking that its program
+    /// is on the login PATH, where herdr-core will look for it.
+    pub fn add_account(&mut self, label: String, program: codes_hq_model::Program, command: String, cx: &mut Context<Self>) {
+        let command: Vec<String> = command.split_whitespace().map(String::from).collect();
+        let key = codes_hq_model::config::account_key(&label, self.config.accounts.keys());
+        let account = codes_hq_model::Account { label, command, program, ..Default::default() };
+        let file = self.paths.config_file();
+        self.edit_config(cx, move || {
+            let program = account.command.first().ok_or("An account needs a command")?;
+            if !agents::on_login_path(program) {
+                return Err(format!("Can't find {program} on your PATH"));
+            }
+            codes_hq_model::Config::edit_file(&file, |doc| codes_hq_model::config::add_account(doc, &key, &account))
+        });
+    }
+
+    /// Runs a `config.toml` change off the UI thread, then uses the result.
+    fn edit_config(&mut self, cx: &mut Context<Self>, edit: impl FnOnce() -> Result<Config, String> + Send + 'static) {
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { edit() }).await;
+            let _ = this.update(cx, |hq, cx| {
+                match result {
+                    Ok(config) => {
+                        hq.config = config;
+                        hq.notice = None;
+                    }
+                    Err(e) => hq.notice = Some(e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub fn set_life(&mut self, on: bool, cx: &mut Context<Self>) {
         self.office.settings.life = on;
         self.save();
@@ -281,10 +322,16 @@ impl Hq {
     /// The avatar an agent is drawn with: its own, its seat's, or the default.
     pub fn avatar_of(&self, desk: usize, seat: usize) -> Avatar {
         let d = &self.office.desks[desk];
-        d.agents
-            .get(seat)
-            .and_then(|a| a.avatar)
-            .or(d.avatars.get(seat).copied().flatten())
+        let slot = d.agents.get(seat);
+        self.avatar_for(slot.and_then(|a| a.avatar), d.avatars.get(seat).copied().flatten(), slot.map_or("", |a| a.account.as_str()))
+    }
+
+    /// The avatar an agent is drawn with (D42): its own, else the seat's
+    /// remembered one, else OpenCode's character for an OpenCode account,
+    /// else the default.
+    pub fn avatar_for(&self, own: Option<Avatar>, remembered: Option<Avatar>, account: &str) -> Avatar {
+        own.or(remembered)
+            .or_else(|| self.config.accounts.get(account).filter(|a| a.program == codes_hq_model::Program::Opencode).map(|_| Avatar::Opencode))
             .unwrap_or(self.office.settings.avatar)
     }
 
@@ -294,8 +341,11 @@ impl Hq {
         if let Some(a) = d.agents.get_mut(seat) {
             a.avatar = Some(avatar);
         }
-        if let Some(slot) = d.avatars.get_mut(seat) {
-            *slot = Some(avatar);
+        if seat < MAX_AGENTS_PER_DESK {
+            if d.avatars.len() <= seat {
+                d.avatars.resize(seat + 1, None);
+            }
+            d.avatars[seat] = Some(avatar);
         }
         self.save();
         cx.notify();
@@ -466,7 +516,7 @@ impl Hq {
                         title: codes_hq_model::waiting_title(&d.name(), two.then_some(m + 1), want),
                         who: if two { format!("{} · agent {}", d.name(), m + 1) } else { d.name() },
                         line: codes_hq_model::waiting_line(&rec),
-                        avatar: a.avatar.or(d.avatars.get(m).copied().flatten()).unwrap_or(self.office.settings.avatar).sprite_name(),
+                        avatar: self.avatar_for(a.avatar, d.avatars.get(m).copied().flatten(), &a.account).sprite_name(),
                         outfit: self.config.outfit(&a.account).sprite(),
                         accent: if m == 0 { self.accent(i) } else { theme::partner_accent(self.accent(i)) },
                         ask: if want == State::NeedsYou { rec.ask.clone() } else { None },
@@ -517,8 +567,6 @@ impl Hq {
             on_term: false,
             term: 0,
             split: false,
-            adding_term: false,
-            term_in: None,
             git: HashMap::new(),
             view: DeskView::Panes,
             snaps: HashMap::new(),
@@ -585,10 +633,15 @@ impl Hq {
     }
 
     /// The account that works at the open desk, for Generate message: the
-    /// open agent's, or the first one in the config.
+    /// open agent's, or the first one in the config. A program we can't ask
+    /// for a message (`other`, E6) hands it to the first one that can.
     pub fn work_account(&self) -> Option<codes_hq_model::Account> {
+        let can = |a: &codes_hq_model::Account| a.program.reports_state();
         let name = self.selected.and_then(|d| self.desk_agent(d)).map(|a| a.account.clone());
-        name.and_then(|n| self.config.accounts.get(&n).cloned()).or_else(|| self.config.accounts.values().next().cloned())
+        name.and_then(|n| self.config.accounts.get(&n).cloned())
+            .filter(can)
+            .or_else(|| self.config.enabled_accounts().map(|(_, a)| a).find(|a| can(a)).cloned())
+            .or_else(|| self.config.accounts.values().find(|a| can(a)).cloned())
     }
 
     /// Finds out in the background whether a folder is a git repository.
@@ -613,7 +666,6 @@ impl Hq {
         let before = self.shown();
         self.view = view;
         self.adding_agent = false;
-        self.adding_term = false;
         self.left(before);
         if view != DeskView::Panes {
             self.refresh_git(cx);
@@ -1030,7 +1082,7 @@ impl Hq {
     pub fn shown(&self) -> Vec<String> {
         let Some(desk) = self.selected else { return vec![] };
         let Some(d) = self.office.desks.get(desk) else { return vec![] };
-        if self.adding_agent || self.adding_term || self.on_work() {
+        if self.adding_agent || self.on_work() {
             return vec![];
         }
         let agent = self.desk_agent(desk).map(|a| a.id.clone());
@@ -1050,7 +1102,7 @@ impl Hq {
 
     /// The pane that gets the keys and the blue edge.
     pub fn current(&self) -> Option<String> {
-        if self.adding_agent || self.adding_term || self.on_work() {
+        if self.adding_agent || self.on_work() {
             return None;
         }
         let no_agent = self.office.desks.get(self.selected?).is_some_and(|d| d.agents.is_empty());
@@ -1125,12 +1177,11 @@ impl Hq {
     pub fn select_agent(&mut self, desk: usize, m: usize, cx: &mut Context<Self>) {
         self.select(desk, cx);
         let n = self.office.desks.get(desk).map_or(0, |d| d.agents.len());
-        if m < n && (self.active != m || self.adding_agent || self.adding_term || self.on_term || self.view != DeskView::Panes) {
+        if m < n && (self.active != m || self.adding_agent || self.on_term || self.view != DeskView::Panes) {
             let before = self.shown();
             self.view = DeskView::Panes;
             self.active = m;
             self.adding_agent = false;
-            self.adding_term = false;
             self.on_term = false;
             self.left(before);
             cx.notify();
@@ -1147,7 +1198,6 @@ impl Hq {
             self.term = t;
             self.on_term = true;
             self.adding_agent = false;
-            self.adding_term = false;
             self.see_both = false;
             self.left(before);
             cx.notify();
@@ -1170,7 +1220,6 @@ impl Hq {
         self.split = false;
         self.on_term = false;
         self.adding_agent = false;
-        self.adding_term = false;
         self.left(before);
         cx.notify();
     }
@@ -1182,7 +1231,6 @@ impl Hq {
         self.split = !self.split;
         self.see_both = false;
         self.adding_agent = false;
-        self.adding_term = false;
         self.left(before);
         cx.notify();
     }
@@ -1191,22 +1239,6 @@ impl Hq {
     pub fn toggle_office(&mut self, cx: &mut Context<Self>) {
         self.office.settings.office_collapsed = !self.office.settings.office_collapsed;
         self.save();
-        cx.notify();
-    }
-
-    /// "New terminal": where it runs and what.
-    pub fn toggle_adding_term(&mut self, cx: &mut Context<Self>) {
-        let before = self.shown();
-        self.view = DeskView::Panes;
-        self.adding_term = !self.adding_term;
-        self.adding_agent = false;
-        self.term_in = None;
-        self.left(before);
-        cx.notify();
-    }
-
-    pub fn set_term_in(&mut self, worktree: Option<String>, cx: &mut Context<Self>) {
-        self.term_in = worktree;
         cx.notify();
     }
 
@@ -1228,7 +1260,6 @@ impl Hq {
         let before = self.shown_ids();
         self.view = DeskView::Panes;
         self.adding_agent = !self.adding_agent;
-        self.adding_term = false;
         self.left(before);
         if self.adding_agent
             && let Some(folder) = self.selected.and_then(|d| self.office.desks.get(d)).map(|d| d.path.clone())
@@ -1271,7 +1302,6 @@ impl Hq {
             .filter(|a| self.terminals.contains_key(&a.id))
             .map(|a| a.id.clone())
             .chain(d.terminals.iter().filter(|t| self.claude_in(&t.id).is_some()).map(|t| t.id.clone()))
-            .take(2)
             .collect()
     }
 
@@ -1316,7 +1346,6 @@ impl Hq {
         self.on_term = false;
         self.term = 0;
         self.split = false;
-        self.adding_term = false;
         self.view = DeskView::Panes;
         self.floor = self.floor_of(desk);
         self.notice = None;
@@ -1373,6 +1402,7 @@ impl Hq {
         let joining = seats > 0;
         let want_copy = joining && self.own_copy && self.git.get(&folder) != Some(&false);
         let copy_name = agents::worktree_name(&self.office.desks[desk].name(), &id);
+        let program = acct.program;
         self.starting.push(folder.clone());
         self.notice = None;
         cx.notify();
@@ -1383,12 +1413,21 @@ impl Hq {
                 .spawn(async move {
                     let worktree = (want_copy && agents::is_git_repo(&f)).then_some(copy_name);
                     if let Some(name) = &worktree {
-                        agents::add_worktree(&mut spec, name);
+                        if program.makes_own_worktree() {
+                            agents::add_worktree(&mut spec, name);
+                        } else {
+                            // The office makes the copy for programs that can't (D39).
+                            let dir = agents::worktree_dir(&f, name);
+                            if let Err(e) = crate::git::add_worktree(&f, &dir, name) {
+                                return (Err(format!("its own copy: {e}")), None);
+                            }
+                            agents::start_in_worktree(&mut spec, &f, name);
+                        }
                     }
                     if joining {
                         eprintln!("codes-hq: second agent {:?}", spec.argv);
                     }
-                    (backend.start(spec), worktree)
+                    (backend.start(spec).map_err(|e| e.to_string()), worktree)
                 })
                 .await;
             let _ = this.update(cx, |hq, cx| {
@@ -1456,6 +1495,7 @@ impl Hq {
         let path = d.path.clone();
         let folder = worktree.as_deref().map_or(path.clone(), |w| agents::worktree_dir(&path, w));
         let command = command.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
+        let shell = command.is_none();
         let id = new_agent_id(&self.office.agent_ids());
         let spec = agents::terminal_spec(&folder, &id, command.as_deref(), worktree.as_deref());
         self.notice = None;
@@ -1468,9 +1508,15 @@ impl Hq {
                         hq.office.desks[d].terminals.push(TermSlot { id: id.clone(), command, worktree });
                         hq.shells.insert(id, Shell { terminal, exit: None, claude: None });
                         if hq.selected == Some(d) {
+                            let before = hq.shown();
                             hq.term = hq.office.desks[d].terminals.len() - 1;
                             hq.on_term = !hq.split;
-                            hq.adding_term = false;
+                            // + Terminal (D43): the new shell's tab is the one open.
+                            if shell {
+                                hq.view = DeskView::Panes;
+                                hq.adding_agent = false;
+                            }
+                            hq.left(before);
                         }
                         hq.save();
                     }

@@ -1,6 +1,7 @@
 //! The terminal panel: one attached agent, painted cell by cell.
 
 pub mod keys;
+mod blocks;
 mod paint;
 pub mod select;
 pub mod session;

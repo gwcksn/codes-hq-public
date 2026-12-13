@@ -28,6 +28,14 @@ impl Paths {
         p
     }
 
+    /// The app's own folders. It never takes `CODES_HQ_STATE_DIR`: that is
+    /// set in every agent's terminal for the hook, so an app started from
+    /// one (`just dev`, `codes-hq try` inside an agent) would otherwise use
+    /// the main app's state and ignore `CODES_HQ_HOME`.
+    pub fn for_app() -> Self {
+        Self::from_env_without_override()
+    }
+
     fn from_env_without_override() -> Self {
         if let Some(root) = std::env::var_os("CODES_HQ_HOME") {
             return Self::under(Path::new(&root));
@@ -77,6 +85,11 @@ impl Paths {
 
     pub fn hooks_file(&self) -> PathBuf {
         self.state_dir.join("hooks.json")
+    }
+
+    /// Our OpenCode plugin, a folder (E6).
+    pub fn opencode_plugin_dir(&self) -> PathBuf {
+        self.state_dir.join("opencode-plugin")
     }
 }
 

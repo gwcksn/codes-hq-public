@@ -70,7 +70,7 @@ fn run_window(folder: Option<PathBuf>, demo: bool, big: bool, theme: Option<Them
         // The demo never touches your real office.
         Paths::under(&std::env::temp_dir().join(format!("codes-hq-demo-{}", std::process::id())))
     } else {
-        Paths::from_env()
+        Paths::for_app()
     };
     let mut config = Config::load_or_create(&paths.config_file())?;
     if demo {
@@ -78,8 +78,8 @@ fn run_window(folder: Option<PathBuf>, demo: bool, big: bool, theme: Option<Them
         config.accounts.entry("cwork".into()).or_insert(codes_hq_model::Account {
             label: "Work account".into(),
             command: vec!["claude".into()],
-            env: Default::default(),
             outfit: Some(codes_hq_model::Outfit::Tie),
+            ..Default::default()
         });
     }
     let mut office = Office::load(&paths.office_file()).map_err(|e| format!("{}: {e}", paths.office_file().display()))?;

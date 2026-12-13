@@ -160,6 +160,136 @@
      "frames": 24,
      "fps": 7.5,
      "loop_seconds": 3.2
+    },
+    "robot_claude_walk": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "robot_claude_sip": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "robot_cwork_walk": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "robot_cwork_sip": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "cat_claude_walk": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "cat_claude_sip": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "cat_cwork_walk": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "cat_cwork_sip": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "owl_claude_walk": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "owl_claude_sip": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "owl_cwork_walk": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "owl_cwork_sip": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "opencode_claude_idle": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "opencode_claude_working": {
+     "frames": 18,
+     "fps": 15.0,
+     "loop_seconds": 1.2
+    },
+    "opencode_claude_needs": {
+     "frames": 21,
+     "fps": 15.0,
+     "loop_seconds": 1.4
+    },
+    "opencode_claude_done": {
+     "frames": 20,
+     "fps": 15.385,
+     "loop_seconds": 1.3
+    },
+    "opencode_claude_rest": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "opencode_claude_walk": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "opencode_claude_sip": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "opencode_cwork_idle": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "opencode_cwork_working": {
+     "frames": 18,
+     "fps": 15.0,
+     "loop_seconds": 1.2
+    },
+    "opencode_cwork_needs": {
+     "frames": 21,
+     "fps": 15.0,
+     "loop_seconds": 1.4
+    },
+    "opencode_cwork_done": {
+     "frames": 20,
+     "fps": 15.385,
+     "loop_seconds": 1.3
+    },
+    "opencode_cwork_rest": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "opencode_cwork_walk": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
+    },
+    "opencode_cwork_sip": {
+     "frames": 24,
+     "fps": 7.5,
+     "loop_seconds": 3.2
     }
    }
   },
@@ -315,6 +445,56 @@
      "loop_seconds": 1.8
     },
     "owl_cwork_rest": {
+     "frames": 2,
+     "fps": 1.111,
+     "loop_seconds": 1.8
+    },
+    "opencode_claude_idle": {
+     "frames": 2,
+     "fps": 1.111,
+     "loop_seconds": 1.8
+    },
+    "opencode_claude_working": {
+     "frames": 2,
+     "fps": 5.556,
+     "loop_seconds": 0.36
+    },
+    "opencode_claude_needs": {
+     "frames": 2,
+     "fps": 3.333,
+     "loop_seconds": 0.6
+    },
+    "opencode_claude_done": {
+     "frames": 2,
+     "fps": 3.571,
+     "loop_seconds": 0.56
+    },
+    "opencode_claude_rest": {
+     "frames": 2,
+     "fps": 1.111,
+     "loop_seconds": 1.8
+    },
+    "opencode_cwork_idle": {
+     "frames": 2,
+     "fps": 1.111,
+     "loop_seconds": 1.8
+    },
+    "opencode_cwork_working": {
+     "frames": 2,
+     "fps": 5.556,
+     "loop_seconds": 0.36
+    },
+    "opencode_cwork_needs": {
+     "frames": 2,
+     "fps": 3.333,
+     "loop_seconds": 0.6
+    },
+    "opencode_cwork_done": {
+     "frames": 2,
+     "fps": 3.571,
+     "loop_seconds": 0.56
+    },
+    "opencode_cwork_rest": {
      "frames": 2,
      "fps": 1.111,
      "loop_seconds": 1.8
