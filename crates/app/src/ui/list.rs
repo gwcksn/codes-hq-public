@@ -207,7 +207,9 @@ impl Root {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .py(px(10.))
+            // Room above for macOS's window buttons, as in the rail.
+            .pt(px(super::LIGHTS_BELOW))
+            .pb(px(10.))
             .bg(rgb(pal.term_chrome))
             .border_r_1()
             .border_color(rgb(pal.term_border))
