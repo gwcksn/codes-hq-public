@@ -5,7 +5,7 @@ use crate::assets::{ImageKey, Loaded};
 use crate::office::images;
 use crate::{agents, omarchy, theme, watcher::StateWatcher};
 use codes_hq_backend::{BackendEvent, FakeBackend, HcBackend, SessionBackend, TerminalId, TerminalInfo};
-use codes_hq_model::office::{Avatar, Style, Theme};
+use codes_hq_model::office::{Avatar, Fold, Style, Theme};
 use codes_hq_model::office::{MAX_AGENTS_PER_DESK, MAX_TERMINALS_PER_DESK};
 use codes_hq_model::{AgentRecord, AgentSlot, Config, Outfit, Event, Office, Paths, State, TermSlot, next, paths::new_agent_id};
 use futures::StreamExt;
@@ -172,6 +172,8 @@ pub struct Waiting {
     pub title: String,
     /// Short, for the waiting strip: "bakery · agent 2", "orbit · flutter run".
     pub who: String,
+    /// Its row in the folded list (D44): "1 claude", "2 cwork".
+    pub label: String,
     pub line: Option<String>,
     pub avatar: &'static str,
     /// The outfit part of the sprite name (`Outfit::sprite`).
@@ -478,6 +480,49 @@ impl Hq {
         next.or(all.first()).map(|(_, _, id)| id.clone())
     }
 
+    /// Everyone working at a desk, in seat order: its agents, then Claude
+    /// started by hand in its terminals (D36). The folded list (D44) shows
+    /// them all; `waiting` keeps those that need you or are done.
+    pub fn desk_agents(&self, i: usize) -> Vec<Waiting> {
+        let Some(d) = self.office.desks.get(i) else { return vec![] };
+        let two = d.agents.len() > 1;
+        let mut out = Vec::new();
+        for (m, a) in d.agents.iter().enumerate() {
+            let state = self.agent_state(&a.id);
+            let rec = self.records.get(&a.id).cloned().unwrap_or_default();
+            out.push(Waiting {
+                agent: a.id.clone(),
+                state,
+                terminal: false,
+                title: codes_hq_model::waiting_title(&d.name(), two.then_some(m + 1), state),
+                who: if two { format!("{} · agent {}", d.name(), m + 1) } else { d.name() },
+                label: format!("{} {}", m + 1, a.account),
+                line: codes_hq_model::waiting_line(&rec),
+                avatar: self.avatar_for(a.avatar, d.avatars.get(m).copied().flatten(), &a.account).sprite_name(),
+                outfit: self.config.outfit(&a.account).sprite(),
+                accent: if m == 0 { self.accent(i) } else { theme::partner_accent(self.accent(i)) },
+                ask: if state == State::NeedsYou { rec.ask.clone() } else { None },
+            });
+        }
+        for t in &d.terminals {
+            let Some(state) = self.claude_in(&t.id) else { continue };
+            out.push(Waiting {
+                agent: t.id.clone(),
+                state,
+                terminal: false,
+                title: codes_hq_model::waiting_title(&d.name(), None, state),
+                who: format!("{} · claude", d.name()),
+                label: "claude in a terminal".into(),
+                line: None,
+                avatar: self.office.settings.avatar.sprite_name(),
+                outfit: Outfit::Casual.sprite(),
+                accent: self.accent(i),
+                ask: None,
+            });
+        }
+        out
+    }
+
     /// Agents that need you, then those that are done, in desk order.
     pub fn waiting(&self, max: usize) -> Vec<Waiting> {
         let mut out = Vec::new();
@@ -493,6 +538,7 @@ impl Hq {
                             terminal: true,
                             title: format!("{}: {} stopped", d.name(), t.title()),
                             who: format!("{} · {}", d.name(), t.title()),
+                            label: t.title(),
                             line: Some(code.map_or("It was ended.".into(), |c| format!("Exit code {c}."))),
                             avatar: "",
                             outfit: "",
@@ -502,41 +548,8 @@ impl Hq {
                     }
                 }
             }
-            for (i, d) in self.office.desks.iter().enumerate() {
-                let two = d.agents.len() > 1;
-                for (m, a) in d.agents.iter().enumerate() {
-                    if self.agent_state(&a.id) != want {
-                        continue;
-                    }
-                    let rec = self.records.get(&a.id).cloned().unwrap_or_default();
-                    out.push(Waiting {
-                        agent: a.id.clone(),
-                        state: want,
-                        terminal: false,
-                        title: codes_hq_model::waiting_title(&d.name(), two.then_some(m + 1), want),
-                        who: if two { format!("{} · agent {}", d.name(), m + 1) } else { d.name() },
-                        line: codes_hq_model::waiting_line(&rec),
-                        avatar: self.avatar_for(a.avatar, d.avatars.get(m).copied().flatten(), &a.account).sprite_name(),
-                        outfit: self.config.outfit(&a.account).sprite(),
-                        accent: if m == 0 { self.accent(i) } else { theme::partner_accent(self.accent(i)) },
-                        ask: if want == State::NeedsYou { rec.ask.clone() } else { None },
-                    });
-                }
-                // Claude started by hand in a terminal here (D36).
-                for t in d.terminals.iter().filter(|t| self.claude_in(&t.id) == Some(want)) {
-                    out.push(Waiting {
-                        agent: t.id.clone(),
-                        state: want,
-                        terminal: false,
-                        title: codes_hq_model::waiting_title(&d.name(), None, want),
-                        who: format!("{} · claude", d.name()),
-                        line: None,
-                        avatar: self.office.settings.avatar.sprite_name(),
-                        outfit: Outfit::Casual.sprite(),
-                        accent: self.accent(i),
-                        ask: None,
-                    });
-                }
+            for i in 0..self.office.desks.len() {
+                out.extend(self.desk_agents(i).into_iter().filter(|a| a.state == want));
             }
         }
         out.truncate(max);
@@ -1235,9 +1248,16 @@ impl Hq {
         cx.notify();
     }
 
-    /// Fold the office into the rail, or open it again (D21). Remembered.
-    pub fn toggle_office(&mut self, cx: &mut Context<Self>) {
-        self.office.settings.office_collapsed = !self.office.settings.office_collapsed;
+    /// Open the office, or fold it into the list or the rail (D21, D44). Remembered.
+    pub fn set_fold(&mut self, fold: Fold, cx: &mut Context<Self>) {
+        self.office.settings.office_fold = fold;
+        self.save();
+        cx.notify();
+    }
+
+    /// The folded list: desks under their floor's name, or one list (D44).
+    pub fn toggle_group_floors(&mut self, cx: &mut Context<Self>) {
+        self.office.settings.group_floors = !self.office.settings.group_floors;
         self.save();
         cx.notify();
     }

@@ -18,16 +18,22 @@ Sizes are logical pixels at 1440×900 unless noted. Exact values live in `design
 - Under 900 px wide, the terminal moves **below** the office (`06-half-tile.png`). This is the normal case for a half-screen Hyprland tile.
 - No custom title bar and no window buttons. Hyprland owns the frame.
 
-## 1b. Folded office (D21)
+## 1b. Folded office (D21, D44)
 
-- The sidebar button left of "Codes HQ", or **Ctrl+Shift+O**, folds the office away. The same button (or shortcut) opens it again. It is remembered.
-- Folded, the terminal takes the window and a **rail** (56 px, terminal chrome colour) sits on the left, top to bottom:
-  - expand, **+** (Add project);
+- The office folds in two steps: **office → list → rail**. The sidebar button left of "Codes HQ", or **Ctrl+Shift+O**, folds the open office into the list. In the list or the rail, Ctrl+Shift+O opens the office again. The step you're on is remembered.
+- The **list** (240 px, terminal chrome colour) sits on the left, top to bottom:
+  - the sidebar button (narrow to the rail), "Codes HQ", **+** (Add project), and the office button (show the office);
+  - "Desks" and, with more than one floor, a **By floor** toggle. On, each floor's name heads its desks; off, the desks are one list in office order. It is remembered.
+  - each desk: its number, name, lamp (§8a) and the most urgent state's dot (§6). The selected desk is highlighted; click selects it (§7 focus). Under it, a step in, its agents and any Claude started in its terminals (D36): face in a ring of its state's colour (needs you pulses), "1 claude" / "2 cwork", and its state word. The agent on screen is highlighted. Click opens it; a yes/no question opens its card (E3) to the right of the list.
+  - the settings gear.
+- At the list's bottom, above the gear, the waiting lines (§9, D22) stay in sight, in the terminal's colours. Each wraps to fit: face, name and state, then the question and its buttons (Yes / No, Open, Show all) under it.
+- Folded to the **rail** (the list's sidebar button), the terminal takes the window and a **rail** (56 px, terminal chrome colour) sits on the left, top to bottom:
+  - expand (back to the list), **+** (Add project);
   - the desks as **1, 2, 3…** in office order (floors ignored). A dot shows the most urgent agent's state colour (§6) and a small square the lamp (§8a). The selected desk is highlighted. Hover: the project name and how it's doing. Click selects it (§7 focus).
   - the waiting list (§9, up to six): each face has a ring, orange (pulsing) for needs you, green for done, red `>_` for a stopped command. Hover gives the card's title and line; click opens it. With nobody waiting, a muted dot.
   - the settings gear.
-- Under 900 px wide the rail is a **44 px strip on top** with the same parts in a row.
-- Folded, the room isn't drawn and its clock stops. Notifications are unchanged.
+- Under 900 px wide there's no room for the list: the sidebar button and Ctrl+Shift+O fold the office straight into the rail, shown as a **44 px strip on top** with the same parts in a row. Its expand button opens the office.
+- Folded either way, the room isn't drawn and its clock stops. Notifications are unchanged.
 
 ## 2. Office header
 

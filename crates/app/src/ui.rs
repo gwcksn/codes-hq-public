@@ -5,6 +5,7 @@ mod accounts;
 mod answer;
 mod dialogs;
 mod floors;
+mod list;
 mod rail;
 mod settings;
 mod terminals;
@@ -16,7 +17,7 @@ use crate::hq::{Connection, DeskView, Hq, HqEvent};
 use crate::office::{OfficeEvent, OfficeView};
 use crate::term::{TermEvent, TermView};
 use crate::theme::{self, FONT_MONO, FONT_TERM_UI, FONT_TITLE, FONT_UI};
-use codes_hq_model::{Outfit, State};
+use codes_hq_model::{Fold, Outfit, State};
 use gpui::{PathPromptOptions, 
     AnyElement, Context, CursorStyle, Entity, FontWeight, MouseButton, MouseMoveEvent, SharedString,
     StyleRefinement, Subscription, Window, canvas, div, prelude::*, px, relative, rgb,
@@ -27,6 +28,11 @@ type Pane = (String, codes_hq_backend::TerminalId);
 
 /// Under this width the terminal goes below the office (SPEC §1).
 const STACK_BELOW: f32 = 900.;
+
+/// Under `STACK_BELOW` the terminal sits below the office, not beside it.
+fn stacked(window: &Window) -> bool {
+    f32::from(window.viewport_size().width) < STACK_BELOW
+}
 /// The terminal's share of the window (SPEC §1).
 const SPLIT_MIN: f32 = 0.26;
 const SPLIT_MAX: f32 = 0.64;
@@ -100,7 +106,7 @@ impl Root {
             this.hq.update(cx, |hq, _| hq.window_shown = visible);
             this.sync_office_visible(cx);
         });
-        if hq.read(cx).office.settings.office_collapsed {
+        if hq.read(cx).office.settings.office_fold != Fold::Open {
             office.update(cx, |o, cx| o.set_visible(false, cx));
         }
         let (clicked, mut clicks) = futures::channel::mpsc::unbounded::<String>();
@@ -441,7 +447,7 @@ impl Root {
                     .items_center()
                     .gap(px(10.))
                     .child(
-                        // Fold the office into a rail (D21).
+                        // Fold the office into the list, or the strip in a narrow window (D44).
                         div()
                             .id("collapse-office")
                             .flex_none()
@@ -511,7 +517,10 @@ impl Root {
 
     /// Under the office: who's waiting for you, at most four (SPEC §9, D22).
     /// Written like terminal output: one `>` line each, in the terminal font.
-    fn waiting_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// `side` is the folded list's narrow copy (D44): the terminal's colours
+    /// rather than the sky's, and each line wraps, the question and its
+    /// buttons under the name.
+    pub(super) fn waiting_bar(&self, side: bool, cx: &mut Context<Self>) -> AnyElement {
         let pal = theme::pal();
         let (waiting, reduced) = {
             let hq = self.hq.read(cx);
@@ -524,11 +533,10 @@ impl Root {
             .flex()
             .flex_col()
             .py(px(8.))
-            .px(px(10.))
             // The sky's lowest band, which the room fades into (D20): no edge.
-            .bg(rgb(pal.sky[2]))
+            .map(|d| if side { d.px(px(4.)).border_t_1().border_color(rgb(pal.term_border)) } else { d.px(px(10.)).bg(rgb(pal.sky[2])) })
             .font_family(FONT_MONO)
-            .text_size(px(13.))
+            .text_size(px(if side { 12. } else { 13. }))
             .text_color(rgb(pal.term_fg));
         if waiting.is_empty() {
             return bar
@@ -551,7 +559,7 @@ impl Root {
                 (_, s) => ("Done", theme::state_dot(s)),
             };
             // On Evening's peach sky the bright state colours are too faint as text.
-            let color = if theme::look() == theme::Look::Evening { theme::blend(color, theme::INK, 0.5) } else { color };
+            let color = if !side && theme::look() == theme::Look::Evening { theme::blend(color, theme::INK, 0.5) } else { color };
             let agent = w.agent.clone();
             let face = self.ring_face(&w, 22., reduced, cx);
             // A question the office can answer (E3): its own words and buttons.
@@ -590,35 +598,53 @@ impl Root {
                 None => None,
             };
             let card = w.ask.as_ref().and_then(|ask| self.whole_card(&w.agent, ask, cx));
-            bar = bar.child(
+            let line = line.map(|line| {
                 div()
-                    .id(SharedString::from(format!("wait-{}", w.agent)))
+                    .min_w_0()
+                    .text_color(rgb(pal.term_muted))
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(if side { line } else { format!("· {line}") })
+            });
+            let row = div()
+                .id(SharedString::from(format!("wait-{}", w.agent)))
+                .px(px(6.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(gpui::Rgba { a: 0.10, ..rgb(pal.term_text) }))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_agent(&agent, window, cx)));
+            let name = div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(rgb(pal.term_text)).child(w.who);
+            let word = div().flex_none().text_color(rgb(color)).child(word);
+            bar = bar.child(if side {
+                // Name and state on the first line, the question and its buttons under it.
+                let head = div()
                     .h(px(28.))
-                    .px(px(6.))
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(gpui::Rgba { a: 0.10, ..rgb(pal.term_text) }))
-                    .on_click(cx.listener(move |this, _, window, cx| this.open_agent(&agent, window, cx)))
                     .child(prompt())
                     .child(face)
-                    .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(rgb(pal.term_text)).child(w.who))
-                    .child(div().flex_none().text_color(rgb(color)).child(word))
-                    .when_some(line, |c, line| {
-                        c.child(
-                            div()
-                                .min_w_0()
-                                .text_color(rgb(pal.term_muted))
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(format!("· {line}")),
-                        )
-                    })
-                    .children(buttons),
-            );
+                    .child(name.flex_shrink(1.).min_w_0().truncate())
+                    .child(word);
+                row.pb(px(4.))
+                    .flex()
+                    .flex_col()
+                    .child(head)
+                    .when_some(line, |c, line| c.child(div().pl(px(44.)).child(line)))
+                    .when_some(buttons, |c, b| c.child(div().pl(px(44.)).pt(px(4.)).flex().child(b)))
+            } else {
+                row.h(px(28.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(prompt())
+                    .child(face)
+                    .child(name)
+                    .child(word)
+                    .children(line)
+                    .children(buttons)
+            });
             bar = bar.children(card);
         }
         bar.into_any_element()
@@ -1572,9 +1598,9 @@ impl Render for Root {
         let settings_open = self.settings_open;
         let empty = self.hq.read(cx).office.desks.is_empty();
         let split = self.hq.read(cx).office.settings.divider.clamp(SPLIT_MIN, SPLIT_MAX);
-        let stack = f32::from(window.viewport_size().width) < STACK_BELOW;
+        let stack = stacked(window);
         // Settings shows on the office side, even while the office is folded (D33).
-        let collapsed = self.hq.read(cx).office.settings.office_collapsed && !settings_open && !self.floors_open;
+        let fold = if settings_open || self.floors_open { Fold::Open } else { self.hq.read(cx).office.settings.office_fold };
         let mut fill = StyleRefinement::default();
         fill.size.width = Some(relative(1.).into());
         fill.size.height = Some(relative(1.).into());
@@ -1595,7 +1621,7 @@ impl Render for Root {
                     .child(self.office.clone().cached(fill))
                     .when(empty, |d| d.child(self.empty_card(cx))),
             )
-            .when(!empty, |d| d.child(self.waiting_bar(cx)))
+            .when(!empty, |d| d.child(self.waiting_bar(false, cx)))
             .into_any_element() };
         let panel = self.panel(stack, cx);
         let grip = div().rounded(px(4.)).bg(rgb(theme::pal().term_border));
@@ -1630,9 +1656,11 @@ impl Render for Root {
             .on_mouse_move(cx.listener(Self::drag))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_drag(cx)))
             .map(|d| {
-                if collapsed {
-                    // The rail (or strip) and the terminal takes the rest (D21).
-                    d.child(self.office_rail(stack, cx)).child(div().flex_1().min_w_0().min_h_0().child(panel))
+                if fold != Fold::Open {
+                    // The list, the rail or the strip, and the terminal takes the rest (D21, D44).
+                    // A narrow window has no room for the list, so it gets the strip.
+                    let side = if fold == Fold::List && !stack { self.office_list(cx) } else { self.office_rail(stack, cx) };
+                    d.child(side).child(div().flex_1().min_w_0().min_h_0().child(panel))
                 } else {
                     d.child(div().flex_1().min_w_0().min_h_0().child(office)).child(divider).child(
                         div()

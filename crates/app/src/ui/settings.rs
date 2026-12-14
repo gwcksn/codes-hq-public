@@ -29,7 +29,7 @@ impl Root {
     /// of these comes through here.
     pub(super) fn sync_office_visible(&mut self, cx: &mut Context<Self>) {
         let hq = self.hq.read(cx);
-        let shown = hq.window_shown && !self.settings_open && !self.floors_open && !hq.office.settings.office_collapsed;
+        let shown = hq.window_shown && !self.settings_open && !self.floors_open && hq.office.settings.office_fold == codes_hq_model::Fold::Open;
         self.office.update(cx, |o, cx| o.set_visible(shown, cx));
         cx.notify();
     }

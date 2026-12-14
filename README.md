@@ -16,6 +16,7 @@ Your coding agents, at their desks. Codes HQ is a Linux desktop app that shows y
 - **Answer from the office.** Yes or No to a permission question right on the waiting line. A long command is shown in full first.
 - **Check the work.** Changes (stage, diff, commit, push, a generated message) and Files (a read-only code browser) sit next to the agent.
 - **Floors you name.** Group desks into floors such as Work and Freelance, shown as a little building with a lamp for the most urgent agent.
+- **Fold the office away.** A sidebar lists every desk with its agents and their states, grouped by floor if you like, with who's waiting at the bottom. Fold it once more into a narrow rail.
 - **A real terminal.** Fast enough for a day's work: colours, mouse, links, scrollback, copy and paste, and every key Claude Code uses.
 - **Agents outlive the window.** Sessions run in [herdr-core](https://herdr.dev), so closing Codes HQ never stops an agent. Open it again and everyone is still at their desk. Only **End session** ends one.
 - **Two agents at one desk.** The second one can work in its own git worktree, so the two never touch each other's files.
@@ -80,7 +81,7 @@ All are `Ctrl+Shift`, so they don't clash with Claude Code or your shell:
 | `Ctrl+Shift+1` / `2` | Agent 1 or 2 at this desk |
 | `Ctrl+Shift+B` | See both agents |
 | `Ctrl+Shift+A` | Add project |
-| `Ctrl+Shift+O` | Fold the office into a rail |
+| `Ctrl+Shift+O` | Fold the office into a sidebar, or open it again |
 | `Ctrl+Shift+,` | Settings |
 | `Ctrl+Shift+C` / `V` | Copy / paste in the terminal |
 

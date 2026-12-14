@@ -6,7 +6,7 @@ use super::{Root, Who, gear};
 use crate::hq::{LAMP_STOPPED, Waiting};
 use crate::office::OfficeEvent;
 use crate::theme::{self, FONT_MONO, FONT_UI};
-use codes_hq_model::State;
+use codes_hq_model::{Fold, State};
 use codes_hq_model::config::Motion;
 use gpui::{
     Animation, AnimationExt, AnyElement, AnyView, App, Context, Div, FontWeight, SharedString, Window, canvas, div,
@@ -50,16 +50,26 @@ impl Render for Tip {
 /// past the rail's edge (right of the rail, or below the strip). GPUI builds
 /// it at the moment it records the mouse position, so the gap is exact.
 fn tip(stack: bool, title: impl Into<SharedString>, line: Option<String>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    side_tip(if stack { STRIP } else { RAIL }, stack, title, line)
+}
+
+/// A hover label that starts past a side bar `edge` wide (or tall, with `below`).
+pub(super) fn side_tip(
+    edge: f32,
+    below: bool,
+    title: impl Into<SharedString>,
+    line: Option<String>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let (title, line) = (title.into(), line.map(SharedString::from));
     move |window, cx| {
         let m = window.mouse_position();
-        let pad = if stack { px(STRIP + 4.) - m.y } else { px(RAIL + 6.) - m.x }.max(px(0.));
-        cx.new(|_| Tip(title.clone(), line.clone(), stack, pad)).into()
+        let pad = if below { px(edge + 4.) - m.y } else { px(edge + 6.) - m.x }.max(px(0.));
+        cx.new(|_| Tip(title.clone(), line.clone(), below, pad)).into()
     }
 }
 
 /// A square icon button in the rail.
-fn icon_button(id: &'static str) -> gpui::Stateful<Div> {
+pub(super) fn icon_button(id: &'static str) -> gpui::Stateful<Div> {
     let pal = theme::pal();
     div()
         .id(id)
@@ -113,8 +123,10 @@ impl Root {
             if tips { d.tooltip(tip(stack, title, line)) } else { d }
         };
 
-        let expand = with_tip("Show the office".into(), Some("Ctrl+Shift+O".into()), icon_button("expand-office"))
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_office(window, cx)))
+        // The rail widens to the list (D44); the strip has no list, so it opens the office.
+        let (wider, label) = if stack { (Fold::Open, "Show the office") } else { (Fold::List, "Show the list") };
+        let expand = with_tip(label.into(), stack.then(|| "Ctrl+Shift+O".into()), icon_button("expand-office"))
+            .on_click(cx.listener(move |this, _, window, cx| this.set_fold(wider, window, cx)))
             .child(sidebar_icon(pal.term_muted));
         let add = with_tip("Add project".into(), None, icon_button("rail-add"))
             .text_size(px(18.))
@@ -188,7 +200,7 @@ impl Root {
             let agent = w.agent.clone();
             // A question the office can answer opens its card; anything else opens the desk (E3).
             let asks = w.ask.is_some();
-            let card = w.ask.as_ref().filter(|_| self.ask_pop.as_deref() == Some(w.agent.as_str())).map(|ask| self.rail_card(&w.agent, &w.title, ask, stack, cx));
+            let card = w.ask.as_ref().filter(|_| self.ask_pop.as_deref() == Some(w.agent.as_str())).map(|ask| self.rail_card(&w.agent, &w.title, ask, stack, 44., cx));
             faces = faces.child(
                 div()
                     .id(SharedString::from(format!("rail-wait-{}", w.agent)))
@@ -287,9 +299,21 @@ impl Root {
             .into_any_element()
     }
 
-    /// Fold or open the office (D21). The room's clock stops while folded.
+    /// The header's sidebar button and Ctrl+Shift+O: fold the open office
+    /// into the list (the strip in a narrow window), or open it from either
+    /// fold (D21, D44).
     pub(super) fn toggle_office(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.hq.update(cx, |hq, cx| hq.toggle_office(cx));
+        let fold = match self.hq.read(cx).office.settings.office_fold {
+            Fold::Open if super::stacked(window) => Fold::Rail,
+            Fold::Open => Fold::List,
+            _ => Fold::Open,
+        };
+        self.set_fold(fold, window, cx);
+    }
+
+    /// Open the office or fold it (D21, D44). The room's clock stops while folded.
+    pub(super) fn set_fold(&mut self, fold: Fold, window: &mut Window, cx: &mut Context<Self>) {
+        self.hq.update(cx, |hq, cx| hq.set_fold(fold, cx));
         // Still stopped if Settings or Floors covers the office.
         self.sync_office_visible(cx);
         self.focus_terminal(window, cx);
@@ -297,7 +321,7 @@ impl Root {
 }
 
 /// The tooltip line under a desk's name.
-fn desk_words(state: State, lamp: Option<u32>) -> Option<String> {
+pub(super) fn desk_words(state: State, lamp: Option<u32>) -> Option<String> {
     let agents = match state {
         State::NoSession => None,
         State::Idle => Some("idle"),

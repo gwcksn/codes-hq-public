@@ -12,6 +12,6 @@ pub mod paths;
 pub mod state;
 
 pub use config::{Account, Config, Outfit, Program};
-pub use office::{AgentSlot, Avatar, Desk, Office, Settings, Style, TermSlot};
+pub use office::{AgentSlot, Avatar, Desk, Fold, Office, Settings, Style, TermSlot};
 pub use paths::Paths;
 pub use state::{AgentRecord, Answer, Ask, Event, HookEvent, HookKind, State, next, waiting_line, waiting_title};

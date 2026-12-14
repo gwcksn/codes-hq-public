@@ -132,13 +132,14 @@ impl Root {
     }
 
     /// The rail's card for a waiting face with a question (E3Rail): who,
-    /// the question, the whole command, Yes / No and Open desk.
-    pub(super) fn rail_card(&self, agent: &str, title: &str, ask: &Ask, stack: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// the question, the whole command, Yes / No and Open desk. It opens
+    /// `left` px right of the face (below it in the strip).
+    pub(super) fn rail_card(&self, agent: &str, title: &str, ask: &Ask, stack: bool, left: f32, cx: &mut Context<Self>) -> AnyElement {
         let pal = theme::pal();
         let open = agent.to_string();
         let card = div()
             .absolute()
-            .map(|d| if stack { d.top(px(44.)).left(px(0.)) } else { d.left(px(44.)).bottom(px(0.)) })
+            .map(|d| if stack { d.top(px(44.)).left(px(0.)) } else { d.left(px(left)).bottom(px(0.)) })
             .w(px(320.))
             .p(px(14.))
             .rounded(px(12.))

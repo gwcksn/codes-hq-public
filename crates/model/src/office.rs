@@ -60,6 +60,17 @@ pub enum Style {
     Pixel,
 }
 
+/// How far the office is folded away (D44): the room, a list of desks with
+/// their agents, or the narrow rail.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fold {
+    #[default]
+    Open,
+    List,
+    Rail,
+}
+
 /// The office's time of day (D20). Auto follows Omarchy's light/dark mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -85,8 +96,14 @@ pub struct Settings {
     pub columns: Option<u8>,
     /// The terminal's share of the window width, 0.26–0.64.
     pub divider: f32,
-    /// The office is folded into a rail of desks and waiting faces (D21).
+    /// Before D44: the office was folded into the rail (D21). Only read, to
+    /// move an old office onto `office_fold`.
+    #[serde(skip_serializing)]
     pub office_collapsed: bool,
+    /// How far the office is folded: open, a list of desks, or the rail (D21, D44).
+    pub office_fold: Fold,
+    /// The folded list shows each floor's desks under its name (D44).
+    pub group_floors: bool,
     /// A sound when an agent needs you or is done, or a command stops (D26).
     pub sounds: bool,
     /// Idle agents leave their desks (E9). Off keeps them seated.
@@ -95,7 +112,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { style: Style::ThreeD, theme: Theme::Auto, avatar: Avatar::Robot, desks_per_floor: 8, columns: None, divider: 0.38, office_collapsed: false, sounds: true, life: true }
+        Self { style: Style::ThreeD, theme: Theme::Auto, avatar: Avatar::Robot, desks_per_floor: 8, columns: None, divider: 0.38, office_collapsed: false, office_fold: Fold::Open, group_floors: true, sounds: true, life: true }
     }
 }
 
@@ -189,6 +206,16 @@ impl std::fmt::Display for LoadError {
     }
 }
 
+impl Settings {
+    /// Moves settings written by an older version onto today's fields.
+    pub fn tidy(&mut self) {
+        // Before D44 the only fold was the rail.
+        if std::mem::take(&mut self.office_collapsed) && self.office_fold == Fold::Open {
+            self.office_fold = Fold::Rail;
+        }
+    }
+}
+
 impl Office {
     /// Loads `office.json`; a missing file is an empty office.
     pub fn load(path: &Path) -> Result<Self, LoadError> {
@@ -196,6 +223,7 @@ impl Office {
             Ok(bytes) => {
                 let mut o: Office = serde_json::from_slice(&bytes).map_err(|e| LoadError::Corrupt(e.to_string()))?;
                 o.tidy_floors();
+                o.settings.tidy();
                 Ok(o)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -542,7 +570,8 @@ mod tests {
         assert_eq!((o.settings.style, o.settings.theme), (Style::Pixel, Theme::Auto));
         let s: Settings = serde_json::from_str(r#"{"theme":"night"}"#).unwrap();
         assert_eq!(s.theme, Theme::Night);
-        assert!(!s.office_collapsed);
+        assert_eq!(s.office_fold, Fold::Open);
+        assert!(s.group_floors);
     }
 
     #[test]
@@ -555,10 +584,20 @@ mod tests {
     }
 
     #[test]
-    fn a_collapsed_office_is_remembered() {
-        let s = Settings { office_collapsed: true, ..Settings::default() };
-        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
-        assert!(back.office_collapsed);
+    fn a_folded_office_is_remembered() {
+        for fold in [Fold::List, Fold::Rail] {
+            let s = Settings { office_fold: fold, group_floors: false, ..Settings::default() };
+            let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+            assert_eq!((back.office_fold, back.group_floors), (fold, false));
+        }
+    }
+
+    #[test]
+    fn an_office_folded_before_d44_opens_as_the_rail() {
+        let mut s: Settings = serde_json::from_str(r#"{"office_collapsed":true}"#).unwrap();
+        s.tidy();
+        assert_eq!(s.office_fold, Fold::Rail);
+        assert!(!serde_json::to_string(&s).unwrap().contains("office_collapsed"));
     }
 
     #[test]
