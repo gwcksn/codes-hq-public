@@ -1,13 +1,13 @@
 # Codes HQ
 
-Your coding agents, at their desks. Codes HQ is a Linux desktop app that shows your Claude Code sessions as characters in an office. A project folder is a **desk**, a running Claude Code session is an **agent** sitting at it, and you can see at a glance who is working, who is done and who needs you. The agent's real terminal is right beside the office.
+Your coding agents, at their desks. Codes HQ is a desktop app for Linux and macOS that shows your Claude Code sessions as characters in an office. A project folder is a **desk**, a running Claude Code session is an **agent** sitting at it, and you can see at a glance who is working, who is done and who needs you. The agent's real terminal is right beside the office.
 
 **Website: [gwcksn.github.io/codes-hq-public](https://gwcksn.github.io/codes-hq-public/)**
 
 ![The 3D office](docs/screenshots/office-3d.png)
 ![The pixel office](docs/screenshots/office-pixel.png)
 
-> **Linux and Wayland only.** Codes HQ is built and used daily on Arch (Hyprland). Other Wayland desktops should work but aren't tested yet. There is no X11, macOS or Windows build.
+> **Linux (Wayland) and macOS.** Codes HQ is built and used daily on Arch (Hyprland). Other Wayland desktops should work but aren't tested yet. It also builds as a Mac app ([macOS](#macos)), newer and less tried than Linux. There is no X11 or Windows build.
 
 ## What it does
 
@@ -26,6 +26,8 @@ Your coding agents, at their desks. Codes HQ is a Linux desktop app that shows y
 - **Several accounts.** Start agents with a personal or a work login, or any other command, set in one config file.
 
 ## Requirements
+
+On a Mac, see [macOS](#macos) instead.
 
 - Linux with a **Wayland** compositor and **Vulkan** (GPUI draws with the GPU)
 - [**herdr-core**](https://herdr.dev) 0.1.23 or newer (`hc`), which keeps the terminals alive
@@ -61,13 +63,35 @@ cargo build --release -p codes-hq -p codes-hq-hook   # the app needs its hook ne
 
 ## macOS
 
-Codes HQ also builds as a Mac app. You need herdr-core (the same install script works on macOS), Claude Code, Rust and Xcode's command line tools (`xcode-select --install`). Then:
+Codes HQ also builds as a Mac app. It has been built and run on Apple Silicon; it is newer and less tried than the Linux app.
+
+You need:
+
+- macOS 13 or newer
+- Xcode's command line tools (full Xcode isn't needed)
+- [**herdr-core**](https://herdr.dev) 0.1.23 or newer (`hc`)
+- [**Claude Code**](https://claude.com/claude-code) (`claude` on your PATH)
+- Rust (1.99 or newer) to build it
+
+Get the tools:
 
 ```bash
+xcode-select --install
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+```
+
+Build and install:
+
+```bash
+git clone https://github.com/gwcksn/codes-hq-public codes-hq
+cd codes-hq
 ./packaging/macos/make-app.sh --install   # or: just mac-install
 ```
 
-This builds `CodesHQ.app` and puts it in `~/Applications`, so Spotlight and Launchpad find it as **Codes HQ**. `just mac-uninstall` removes it. Opened from Finder or Spotlight, the app takes `PATH` from your login shell, so `claude` and `hc` are found wherever your shell finds them. The app is signed only for your own Mac. On macOS, clicking a notification doesn't open its agent yet.
+This builds `CodesHQ.app`, signed for your own Mac only, and puts it in `~/Applications`, so Spotlight and Launchpad find it as **Codes HQ**. `just mac-uninstall` removes it, and never touches your office, agents or projects.
+
+Opened from Finder or Spotlight, the app takes `PATH` from your login shell, so `claude` and `hc` are found wherever your terminal finds them. On a Mac, notifications and sounds use the system's own, and clicking a notification doesn't open its agent yet.
 
 ## First run
 
