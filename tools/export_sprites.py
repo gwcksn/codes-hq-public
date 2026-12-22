@@ -29,7 +29,7 @@ def unpre(a):
 def split(k,w):
     """k,w: same picture with the tint black / white -> base, mask (grey = how much tint colour to add, premultiplied)"""
     k,w=premul(k),premul(w); m=np.clip((w-k)[...,:3].mean(-1),0,255); return k,m
-MOODS=ONLY or ('idle','working','needs','done','rest','walk','sip'); AV=tuple(args) or ('robot','cat','owl'); ACC=('claude','cwork')
+MOODS=ONLY or ('idle','working','needs','done','rest','walk','sip'); AV=tuple(args) or ('robot','cat','owl','opencode','chick'); ACC=('claude','cwork')
 man=json.load(open(OUT+'manifest.json')); man3=man['sprites']['3d']['animations']; manp=man['sprites']['pixel']['animations']
 CONT=dict(idle=(3.2,24),rest=(3.2,24),walk=(3.2,24),sip=(3.2,24),working=(1.2,18),needs=(1.4,21),done=(1.3,20))
 DUR={'idle':{'3.4s':3.2,'2.6s':1.6,'2.4s':3.2},'walk':{'3.4s':3.2,'2.6s':1.6,'2.4s':3.2},'sip':{'3.4s':3.2,'2.6s':1.6,'2.4s':3.2},'rest':{'3.4s':3.2,'2.6s':1.6,'2.4s':3.2},'working':{'0.6s':.6,'1.1s':1.2,'0.3s':.3,'2.4s':1.2},'needs':{'3.4s':1.4,'0.7s':.7,'2.4s':1.4},'done':{'0.65s':.65,'1.3s':1.3,'1.5s':1.3,'1.1s':1.3,'2.4s':1.3}}

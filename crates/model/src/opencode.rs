@@ -13,6 +13,11 @@ const PACKAGE_JSON: &str = r#"{"name":"codes-hq-opencode","private":true,"type":
 /// OpenCode reads extra config from this, on top of the user's own.
 pub const CONFIG_VAR: &str = "OPENCODE_CONFIG_CONTENT";
 
+/// OpenCode sets these for the commands its agent runs and the shells it
+/// opens. With one of them set the plugin stays silent: that OpenCode was
+/// started by the agent, it isn't the agent.
+pub const NESTED_VARS: [&str; 2] = ["OPENCODE_SESSION_ID", "OPENCODE_TERMINAL"];
+
 /// The plugin's code, calling `hook_bin`.
 pub fn plugin_js(hook_bin: &Path) -> String {
     // A JS string literal, quotes included (JSON's are valid JS), so any path is safe.
@@ -61,5 +66,8 @@ mod tests {
         assert!(js.contains("export default { id: \"codes-hq\", setup }"));
         assert!(js.contains(r#"const HOOK = "/opt/codes hq/\"hook\"";"#));
         assert!(!js.contains("\"@HOOK@\""));
+        for var in NESTED_VARS {
+            assert!(js.contains(&format!("process.env.{var}")), "{var}");
+        }
     }
 }

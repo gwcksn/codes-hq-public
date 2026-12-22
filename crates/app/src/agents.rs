@@ -60,6 +60,11 @@ pub fn start_spec(account: &Account, folder: &Path, id: &str, paths: &Paths) -> 
         Program::Opencode => {
             argv.extend(opencode::start_args());
             env.insert(opencode::CONFIG_VAR.into(), opencode::config_content(&paths.opencode_plugin_dir()));
+            // Empty counts as unset for the plugin: the agent must not look
+            // nested when the app itself was started by an OpenCode agent.
+            for var in opencode::NESTED_VARS {
+                env.insert(var.into(), String::new());
+            }
         }
         Program::Other => {}
     }
@@ -223,6 +228,7 @@ mod tests {
         let mut s = start_spec(&account, Path::new("/p/bakery"), "a7f3c2", &paths);
         assert_eq!(s.argv, ["opencode", "--standalone"]);
         assert_eq!(s.env["OPENCODE_CONFIG_CONTENT"], r#"{"plugin":["file:///h/state/opencode-plugin"]}"#);
+        assert_eq!(s.env["OPENCODE_SESSION_ID"], "");
         assert_eq!(s.env["CODES_HQ_AGENT"], "a7f3c2");
         start_in_worktree(&mut s, Path::new("/p/bakery"), "bakery-a7f3c2");
         assert_eq!(s.cwd, Path::new("/p/bakery/.claude/worktrees/bakery-a7f3c2"));

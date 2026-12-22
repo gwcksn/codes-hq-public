@@ -47,7 +47,10 @@ pub(super) fn tree_rows(files: &[String], expanded: &HashSet<String>) -> Vec<Tre
         let mut parts = f.split('/').peekable();
         while let Some(part) = parts.next() {
             if parts.peek().is_none() {
-                node.files.push(part.to_string());
+                // A trailing `/` names a folder not read yet: nothing to add.
+                if !part.is_empty() {
+                    node.files.push(part.to_string());
+                }
             } else {
                 node = node.dirs.entry(part.to_string()).or_default();
             }
@@ -100,6 +103,7 @@ impl WorkView {
         self.refresh_open(snap.as_ref(), cx);
         let p = theme::pal();
         let tree = self.tree_view(snap.clone(), cx);
+        let switch = (is_git == Some(true)).then(|| self.ignored_switch(cx));
         let code = self.code_view(cx);
         div()
             .size_full()
@@ -107,7 +111,16 @@ impl WorkView {
             .flex_row()
             .gap(px(8.))
             .p(px(8.))
-            .child(div().w(px(TREE_W)).flex_none().h_full().child(tree))
+            .child(
+                div()
+                    .w(px(TREE_W))
+                    .flex_none()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .children(switch)
+                    .child(div().flex_1().min_h_0().child(tree)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -119,6 +132,43 @@ impl WorkView {
                     .bg(rgb(p.term_bg))
                     .overflow_hidden()
                     .child(code),
+            )
+            .into_any_element()
+    }
+
+    /// The Show ignored switch above the tree (a repository only).
+    fn ignored_switch(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = theme::pal();
+        let on = self.show_ignored;
+        div()
+            .id("show-ignored")
+            .flex_none()
+            .h(px(28.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .rounded(px(5.))
+            .text_size(px(12.))
+            .text_color(rgb(p.term_muted))
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(p.term_line)))
+            .on_click(cx.listener(|me, _, _, cx| {
+                me.show_ignored = !me.show_ignored;
+                me.tree_stale = true;
+                cx.notify();
+            }))
+            .child("Show ignored")
+            .child(
+                div()
+                    .w(px(30.))
+                    .h(px(16.))
+                    .p(px(2.))
+                    .rounded_full()
+                    .flex()
+                    .when(on, |d| d.justify_end())
+                    .bg(rgb(if on { 0xA98BFF } else { p.term_border }))
+                    .child(div().size(px(12.)).rounded_full().bg(rgb(p.term_bg))),
             )
             .into_any_element()
     }
@@ -152,16 +202,34 @@ impl WorkView {
             s.status.entries.iter().filter(|e| e.unstaged == Some(Kind::Untracked)).any(|e| listed.is_some_and(|l| l.binary_search(&e.path).is_err()))
         });
         let have = self.tree.as_ref().is_some_and(|t| t.0 == folder);
-        if (have && !missing_new) || self.tree_loading.as_deref() == Some(folder) {
+        if (have && !missing_new && !self.tree_stale) || self.tree_loading.as_deref() == Some(folder) {
             return;
         }
+        self.tree_stale = false;
+        let open = self.show_ignored.then(|| self.expanded.clone()).filter(|_| is_git);
         let first = !have;
         self.tree_loading = Some(folder.to_path_buf());
         let changed: Vec<String> = snap.map(|s| s.status.entries.iter().map(|e| e.path.clone()).collect()).unwrap_or_default();
         let f = folder.to_path_buf();
         cx.spawn(async move |this, cx| {
             let g = f.clone();
-            let list = cx.background_executor().spawn(async move { crate::git::list_files(&g, is_git, hide) }).await;
+            let (list, ignored) = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut list = crate::git::list_files(&g, is_git, hide);
+                    let mut ignored = HashSet::new();
+                    if let Some(open) = open {
+                        let mut more = crate::git::ignored_files(&g, &open, hide);
+                        // The project's own files come first under the limit.
+                        more.truncate(crate::git::MAX_TREE.saturating_sub(list.len()));
+                        ignored.extend(more.iter().map(|f| f.trim_end_matches('/').to_string()));
+                        list.extend(more);
+                        list.sort();
+                        list.dedup();
+                    }
+                    (list, ignored)
+                })
+                .await;
             let _ = this.update(cx, |me, cx| {
                 if me.tree_loading.as_deref() != Some(f.as_path()) {
                     return;
@@ -174,6 +242,7 @@ impl WorkView {
                     }
                 }
                 me.tree = Some((f, Arc::new(list)));
+                me.ignored = Arc::new(ignored);
                 me.rebuild_rows();
                 cx.notify();
             });
@@ -195,6 +264,7 @@ impl WorkView {
             return empty("No files", "");
         }
         let rows = self.rows.clone();
+        let ignored = self.ignored.clone();
         let active = self.open.get(self.active).map(|f| f.path.clone());
         let this = cx.entity().downgrade();
         uniform_list("tree", rows.len(), move |range, _, _| {
@@ -205,6 +275,8 @@ impl WorkView {
                     let kind = if r.dir { None } else { snap.as_ref().and_then(|s| s.status.kind_of(&r.path)) };
                     let on = active.as_deref() == Some(r.path.as_str());
                     let color = kind.map_or(if r.dir { p.term_text } else { p.term_fg }, letter_color);
+                    let dim = ignored.contains(&r.path) || parents(&r.path).any(|d| ignored.contains(&d));
+                    let color = if dim { p.term_muted } else { color };
                     let (path, dir) = (r.path.clone(), r.dir);
                     let this = this.clone();
                     div()
@@ -224,6 +296,8 @@ impl WorkView {
                                 if dir {
                                     if !me.expanded.remove(&path) {
                                         me.expanded.insert(path);
+                                        // An ignored folder is read when opened.
+                                        me.tree_stale |= me.show_ignored;
                                     }
                                     me.rebuild_rows();
                                 } else {
@@ -469,6 +543,13 @@ mod tests {
         );
         assert_eq!(rows[2].path, "src/api/companies.ts");
         assert_eq!(rows[4].path, "src/ui");
+    }
+
+    #[test]
+    fn a_folder_not_read_yet_still_shows() {
+        let rows = tree_rows(&["target/".to_string()], &HashSet::from(["target".to_string()]));
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].dir && rows[0].name == "target");
     }
 
     #[test]

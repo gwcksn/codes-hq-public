@@ -63,7 +63,7 @@ An empty room with a coffee corner. A card says "Your office is empty" / "Add a 
 
 ### Chooser (right side, no session)
 
-"Who should sit here?", the folder path, and a card per account in `config.toml` (`claude` first), e.g. `claude` (Personal account) and `cwork` (Work account). The last used one says "last used". Below them: "Only need a terminal? Run your shell or a command here, no agent needed." with **>_ Terminal** (D24, §8a). Last: "Done with this project? Your files stay where they are." with **Remove desk**.
+"Who should sit here?", the folder path, and a card per account in `config.toml` (`claude` first), e.g. `claude` (Personal account) and `cwork` (Work account). The last used one says "last used". Below them: "Only need a terminal? Run your shell or a command here, no agent needed." with **>_ Terminal** (D24, §8a). Last: "Done with this project? Your files stay where they are." with **Change folder** and **Remove desk**. Change folder opens the folder picker for one folder; the desk keeps its place, avatars and last account, and neither folder is touched. A folder that already has a desk is refused.
 
 ## 6. Agent states
 
@@ -81,25 +81,26 @@ An empty room with a coffee corner. A card says "Your office is empty" / "Add a 
 ## 7. Terminal (right side)
 
 - Header: the agent's face with a pencil badge, project name, state, account, **End session**.
-- Tab strip: one tab per agent with its number and state, then **Add agent** (up to nine agents, D41), then terminal tabs and **+ Terminal** (§8a). **See both** (two agents; **See all** from three) and **Agent + terminal** sit on the right.
+- Tab row (D47): one tab per agent with its number, account and state dot, then the terminal tabs (§8a), and a muted **Starting…** while an agent starts. On the right: **+**, the **Agent + terminal** icon (a desk with both), **Files** and **Changes** (§8b).
+- **+** opens a menu: **Terminal** (Ctrl+Shift+T), then **Start an agent** with every account turned on, numbered. A click or its number starts it at once; Esc or a click outside closes the menu, and no key typed while it is open reaches the terminal. At nine agents (D41) or three terminals those rows are muted and give the limit. A desk whose folder is gone has no **+**.
 - Below it: the **real terminal**. Claude Code draws its own prompt and permission questions there. The prototype's fake prompt box and "Run this command?" card only stand in for that. Do not build them.
 - **End session** ends the program and keeps the desk. If agent 1 leaves while agent 2 is there, agent 2 becomes agent 1.
 - Focus: clicking the terminal, or selecting a desk, puts the keyboard in the terminal.
 
 ## 8. Two agents, one project (`13-two-agents.png`)
 
-- **Add agent** shows "Who should join bakery?" and asks where it should work:
-  - **In its own copy** (default): a git worktree with its own branch.
-  - **In the same folder**: both edit the same files.
-- Then picking an account starts it.
-- If the folder isn't a git repository, "In its own copy" is disabled and says why.
+- **+** in the tab row starts another agent (§7). The menu's **New worktree** switch says where it works; it shows once the desk has an agent:
+  - **On** (default): a git worktree with its own branch.
+  - **Off**: the same folder, so both edit the same files.
+- If the folder isn't a git repository, the switch is replaced by "not a git repository", and the agent works in the same folder.
+- When it has started, its tab opens, also if Files, Changes or a terminal was open.
 - The two agents sit side by side with number badges. The badge of the agent whose terminal is open is yellow. From a third agent on, a **+N** badge follows agent 2's number; clicking it opens agent 3, and it turns yellow while agent 3 or later is open (D41).
-- **See both** stacks both terminals (side by side when the terminal is below the office).
+- One agent's terminal shows at a time; switch with the tabs or Ctrl+Shift+1…9 (D47).
 - Two is the limit.
 
 ## 8a. Terminals at a desk (D19)
 
-- **+ Terminal** in the tab strip opens your shell (`$SHELL`) at once in a new tab, with nothing to fill in (D43). A desk with no agent has it too, on its "Who should sit here?" screen (D24). It opens in the open agent's own copy if that agent has one, else in the desk folder.
+- **+ › Terminal** in the tab row, or Ctrl+Shift+T, opens your shell (`$SHELL`) at once in a new tab, with nothing to fill in (D43). A desk with no agent has it too, on its "Who should sit here?" screen (D24). It opens in the open agent's own copy if that agent has one, else in the desk folder.
 - Terminals that run a command only come from **Open in editor** (Files), and from command terminals saved before D43. Only they light the lamp, get the stopped card and offer **Run again** (below).
 - Each terminal gets a tab after the agents': `>_`, the command (or "Terminal"), how it's doing, and **×**. At most three per desk; they never take an agent's seat.
 - A terminal isn't an agent: no hooks, no agent states. What it shows comes only from herdr-core: running, or ended with an exit code.
@@ -110,24 +111,25 @@ An empty room with a coffee corner. A card says "Your office is empty" / "Add a 
 - **Close** or **×** ends the program and closes the tab. Nothing else ends a terminal: closing the app keeps it running.
 - **The desk lamp:** a light on the desk's label. Green while a command runs there, red once one stopped. Shells don't light it.
 - A stopped command also gets a red card in the waiting bar ("orbit: flutter run stopped", "Exit code 1."), and a desktop notification when the window isn't focused. It stays until you **Run again** or **Close** it.
-- **Agent + terminal** (when a desk has both) shows the open agent and the open terminal together: agent on top, terminal below (side by side when the terminal is below the office). It replaces See both while on.
+- **Agent + terminal** (when a desk has both) shows the open agent and the open terminal together: agent on top, terminal below (side by side when the terminal is below the office).
 - Running commands stay attached in the background, even when their tab isn't open: herdr-core can't show a terminal once it has ended, so this keeps the last output readable.
-- **A desk with terminals and no agent** (D24) shows its tabs (**+ Add agent** first, then the terminals) and the open terminal. The header is only the desk's name and "No agent · 1 terminal". The character stays away and the desk looks empty in the office; only the lamp shows what runs. Closing the last terminal brings back "Who should sit here?". Adding an agent later doesn't touch the terminals.
-- **Remove desk** asks you to close the desk's terminals first.
+- **A desk with terminals and no agent** (D24) shows its terminal tabs, **+** and the open terminal. The header is only the desk's name and "No agent · 1 terminal". The character stays away and the desk looks empty in the office; only the lamp shows what runs. Closing the last terminal brings back "Who should sit here?". Adding an agent later doesn't touch the terminals.
+- **Remove desk** and **Change folder** ask you to close the desk's terminals first.
 
 ## 8b. Changes and Files (E1, E2; D28, D29)
 
-- The desk's tab row gets **Changes N** (the number of changed files) and **Files**, on the right before **Agent + terminal**. Changes shows only for a git repository; Files for any folder. Picking one replaces the terminal panel; picking an agent or terminal tab brings it back.
+- The desk's tab row gets **Changes N** (the number of changed files, then **↑N** while N commits aren't pushed) and **Files**, at the right end. Changes shows only for a git repository; Files for any folder. Picking one replaces the terminal panel; picking an agent or terminal tab brings it back.
 - Both show the folder of the agent tab picked last: its own copy if it has one, else the desk folder. In the desk folder, `.claude/worktrees/` is left out.
 - **Changes** (`E1Changes`, `E1Diff`):
   - At the top: **Commit to <branch>**, **Generate message**, the message field (Enter is a new line, Ctrl+Enter commits), then **Commit N files** and **Push**. Commit needs a message and something staged; Push needs commits that aren't pushed yet.
   - **Staged** and **Changes** lists: name, dim folder, `+added −removed`, the letter (M, A, D, R, ?) and **−** / **+**. **Unstage all** and **Stage all** on the headers. Clicking a file shows its diff.
+  - **Not pushed N**, below them: each commit's message, short id and age, newest first (the first 50, then "and N more"), and the remote branch it goes to. A branch that was never pushed lists the commits no remote has. It's what git last knew of the remote; the app never fetches. Nothing shows without a remote or on a detached HEAD.
   - The diff: a header per hunk (the function git names), old and new line numbers, green and red lines, coloured code. Below the lists in a narrow panel, beside them in a wide one.
   - **Secrets** (`E1Secret`): a staged file that looks like it holds secrets (`.env`, keys, `PASSWORD=` …) gets a red card, "<file> looks like it holds secrets", with **Unstage <file>** and **Commit anyway**. Commit waits for one of them. Its values show as dots in the diff.
   - **Generate message** asks the account that works at the desk (the picked agent's; for a desk with no agent, the first account) to write a message from the staged diff. It shows "Writing…" and fills the field; it never commits by itself.
   - Git runs in the background with "Committing…" / "Pushing…". If it fails, the notice bar shows git's message. Git's own hooks run as usual.
 - **Files** (`E2Files`, `E2Wide`, `E2Evening`):
-  - A folder tree on the left (git's files, ignored ones left out); changed files are coloured with their letter.
+  - A folder tree on the left (git's files, ignored ones left out until **Show ignored** above the tree is on; they are dimmed, and an ignored folder is read when you open it); changed files are coloured with their letter.
   - On the right: tabs for open files (up to 8), the code with line numbers and coloured bars where it changed, and a footer: language, number of lines, **Read only**, **Open in editor**.
   - **Open in editor** opens a terminal tab at the desk running `$EDITOR` (or `nvim`) on the file.
   - A file over 2 MB says "Too big to show"; a binary one says "Binary file".
@@ -170,7 +172,7 @@ A row lights up on hover. Clicking an item selects that agent, switches floor an
 ## 10a. Floors (E11, D31; `E11Floors` … `E11Pixel`)
 
 - Floors are yours to name and order, for example Work, Freelance, Personal. A new office has one, "Floor 1"; an office from before keeps its floors as "Floor 1", "Floor 2", … the way they were filled.
-- **The building** (D34), always there once you have a desk: a little building in the office's wall and trim colours, one storey per floor, floor 1 at the bottom above a lobby with a door. Each storey shows the floor's name, one window per desk (lit while an agent runs there) and a lamp for the most urgent agent there (orange needs you, green done). The open floor has a lighter wall and a yellow bar on the left. Clicking a storey shows that floor; the gear on the roof opens Manage floors. In 3D it stands over the room's top-left corner; in pixel art it stands above the room, with square edges and Jersey 10 names. The E11 previews show the older list and tabs.
+- **The building** (D34), always there once you have a desk: a little building in the office's wall and trim colours, one storey per floor, floor 1 at the bottom above a lobby with a door. Each storey shows the floor's name, one window per desk (lit while an agent runs there) and a lamp for the most urgent agent there (orange needs you, green done, blue working). The open floor has a lighter wall and a yellow bar on the left. Clicking a storey shows that floor; the gear on the roof opens Manage floors. In 3D it stands over the room's top-left corner; in pixel art it stands above the room, with square edges and Jersey 10 names. The E11 previews show the older list and tabs.
 - **Manage floors** (also from Settings) is a page in place of the office, like Settings, drawn as the building cut open. On top, a dashed storey: **+ Build a floor**, **New floor name** and **Build**; an empty name makes "Floor N". Under the roof, one storey per floor, last floor first: its number, its name (renamed in place), its number of desks, ↑ ↓ to move it up or down the building, × to remove it, and its desks as doors. "A floor has room for 11 desks." **←** or Esc closes it, back to Settings if it was opened from there.
   - Clicking a desk asks where it goes: the other floors, a full one greyed out.
   - **Removing a floor never removes a desk.** An empty floor goes at once. One with desks asks "Remove Freelance? Move its 2 desks to:" the other floors (one without room greyed out) or **Keep floor**. The last floor can't be removed.
@@ -205,7 +207,7 @@ All settings are saved.
 
 - A desktop notification when an agent needs you or is done and the window isn't focused. Clicking it opens that agent.
 - A sound (D26), only when a state changes: a message sound when an agent needs you or an error sound when a command stops (unless that pane is on screen in the focused window), and a "complete" chime when an agent is done (only when the window isn't focused). Several at once make one sound, the most urgent. None in the demo.
-- If a project folder is gone: the desk stays, its label is struck through, and the only action is **Remove desk**.
+- If a project folder is gone: the desk stays, its label is struck through, and the only actions are **Change folder** and **Remove desk**.
 - If herdr-core isn't installed or can't start: a full-window message with the install command and **Try again**.
 - If an agent's program crashes or exits by itself, the desk goes back to "No session".
 

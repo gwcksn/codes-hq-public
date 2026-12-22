@@ -295,19 +295,6 @@ impl OfficeView {
         cx.notify();
     }
 
-    /// The orange and green dots of a floor: agents there that need you
-    /// or are done, most urgent first, at most four.
-    fn floor_dots(hq: &crate::hq::Hq, f: usize) -> Vec<State> {
-        let mut dots: Vec<State> = hq
-            .floor_desks(f)
-            .flat_map(|d| hq.office.desks[d].agents.iter().map(|a| hq.agent_state(&a.id)))
-            .filter(|s| matches!(s, State::NeedsYou | State::Done))
-            .collect();
-        dots.sort_by_key(|s| std::cmp::Reverse(s.urgency()));
-        dots.truncate(4);
-        dots
-    }
-
     /// A floor with no desk, in an office that has some (E11Empty).
     fn empty_floor(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let hq = self.hq.read(cx);
@@ -711,7 +698,7 @@ impl OfficeView {
             let est = 36. + 7.3 * chars as f32;
             hits.push(Hit { kind: HitKind::Desk(d.index), shape: Shape::Rect(lx - est / 2., ly, est, 25.) });
             overlays.insert(0, Item::Label { cx: lx, top: ly, text: name, sub, bg, fg, dots, struck: d.missing, lamp: d.lamp });
-            // A missing folder's only action is Remove desk (SPEC §13).
+            // A missing folder's only actions are on the chooser (SPEC §13).
             if !on && !d.missing {
                 overlays.push(Item::Plus { cx: foot.0, cy: foot.1 - 50. });
                 hits.push(Hit { kind: HitKind::Quick(d.index), shape: Shape::Circle(foot.0, foot.1 - 50., 26.) });

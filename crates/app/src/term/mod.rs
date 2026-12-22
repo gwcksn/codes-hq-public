@@ -42,7 +42,7 @@ pub struct Look {
 pub enum TermEvent {
     /// You typed into it (decides "needs you" → working).
     Typed,
-    /// You clicked into it (with See both, that agent becomes the open one).
+    /// You clicked into it (with Agent + terminal, that pane becomes the open one).
     Focused,
 }
 

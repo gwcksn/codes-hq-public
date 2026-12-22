@@ -113,11 +113,7 @@ pub struct Hq {
     pub floor: usize,
     /// Which agent of the selected desk is open (0 or 1).
     pub active: usize,
-    /// Both agents' terminals at once (SPEC §8).
-    pub see_both: bool,
-    /// "Who should join …?" is showing for the selected desk.
-    pub adding_agent: bool,
-    /// Add agent: in its own copy (a git worktree) rather than the same folder.
+    /// The + menu's switch: a next agent works in its own copy (a git worktree) rather than the same folder.
     pub own_copy: bool,
     /// Every terminal's program, by terminal id (D19).
     pub shells: HashMap<String, Shell>,
@@ -573,8 +569,6 @@ impl Hq {
             selected,
             floor: 0,
             active: 0,
-            see_both: false,
-            adding_agent: false,
             own_copy: true,
             shells: HashMap::new(),
             on_term: false,
@@ -678,7 +672,6 @@ impl Hq {
     pub fn show_view(&mut self, view: DeskView, cx: &mut Context<Self>) {
         let before = self.shown();
         self.view = view;
-        self.adding_agent = false;
         self.left(before);
         if view != DeskView::Panes {
             self.refresh_git(cx);
@@ -860,6 +853,40 @@ impl Hq {
         self.selected = selected;
         self.floor = self.floor.min(self.floor_count() - 1);
         self.save();
+        cx.notify();
+    }
+
+    /// A desk's folder can only change, like the desk can only go, with
+    /// nobody at it: what is running would stay in the old folder.
+    pub fn can_change_folder(&mut self, desk: usize, cx: &mut Context<Self>) -> bool {
+        let Some(d) = self.office.desks.get(desk) else { return false };
+        if !d.terminals.is_empty() {
+            self.notice = Some("Close this desk's terminals first: they may still be running something.".into());
+            cx.notify();
+            return false;
+        }
+        d.agents.is_empty() && !self.starting.contains(&d.path)
+    }
+
+    /// Points the desk at `old` to the folder `new`. Neither folder is touched.
+    pub fn change_folder(&mut self, old: &Path, new: PathBuf, cx: &mut Context<Self>) {
+        // Found by path: desks may have moved while the picker was open.
+        let Some(desk) = self.office.desk_index(old) else { return };
+        if old == new || !self.can_change_folder(desk, cx) {
+            return;
+        }
+        if !self.office.set_folder(desk, new.clone()) {
+            self.notice = Some(format!("{} already has a desk.", crate::add::tilde(&new)));
+            cx.notify();
+            return;
+        }
+        self.missing.remove(old);
+        self.save();
+        // Selecting again reads the new folder.
+        if self.selected == Some(desk) {
+            self.selected = None;
+            self.select(desk, cx);
+        }
         cx.notify();
     }
 
@@ -1063,9 +1090,6 @@ impl Hq {
             if self.selected == Some(d) {
                 let left = self.office.desks[d].agents.len();
                 self.active = self.active.min(left.saturating_sub(1));
-                if left < 2 {
-                    self.see_both = false;
-                }
             }
         }
         self.save();
@@ -1090,12 +1114,12 @@ impl Hq {
         ts.get(self.term).or(ts.last())
     }
 
-    /// The panes on screen, by agent or terminal id: the open tab; both
-    /// agents with See both; the agent and a terminal with Split.
+    /// The panes on screen, by agent or terminal id: the open tab, or the
+    /// agent and a terminal with Split.
     pub fn shown(&self) -> Vec<String> {
         let Some(desk) = self.selected else { return vec![] };
         let Some(d) = self.office.desks.get(desk) else { return vec![] };
-        if self.adding_agent || self.on_work() {
+        if self.on_work() {
             return vec![];
         }
         let agent = self.desk_agent(desk).map(|a| a.id.clone());
@@ -1107,15 +1131,12 @@ impl Hq {
         if (self.on_term || d.agents.is_empty()) && term.is_some() {
             return term.into_iter().collect();
         }
-        if self.see_both && d.agents.len() > 1 {
-            return d.agents.iter().map(|a| a.id.clone()).collect();
-        }
         agent.into_iter().collect()
     }
 
     /// The pane that gets the keys and the blue edge.
     pub fn current(&self) -> Option<String> {
-        if self.adding_agent || self.on_work() {
+        if self.on_work() {
             return None;
         }
         let no_agent = self.office.desks.get(self.selected?).is_some_and(|d| d.agents.is_empty());
@@ -1190,11 +1211,10 @@ impl Hq {
     pub fn select_agent(&mut self, desk: usize, m: usize, cx: &mut Context<Self>) {
         self.select(desk, cx);
         let n = self.office.desks.get(desk).map_or(0, |d| d.agents.len());
-        if m < n && (self.active != m || self.adding_agent || self.on_term || self.view != DeskView::Panes) {
+        if m < n && (self.active != m || self.on_term || self.view != DeskView::Panes) {
             let before = self.shown();
             self.view = DeskView::Panes;
             self.active = m;
-            self.adding_agent = false;
             self.on_term = false;
             self.left(before);
             cx.notify();
@@ -1210,8 +1230,6 @@ impl Hq {
             self.view = DeskView::Panes;
             self.term = t;
             self.on_term = true;
-            self.adding_agent = false;
-            self.see_both = false;
             self.left(before);
             cx.notify();
         }
@@ -1226,24 +1244,11 @@ impl Hq {
         }
     }
 
-    pub fn toggle_see_both(&mut self, cx: &mut Context<Self>) {
-        let before = self.shown();
-        self.view = DeskView::Panes;
-        self.see_both = !self.see_both;
-        self.split = false;
-        self.on_term = false;
-        self.adding_agent = false;
-        self.left(before);
-        cx.notify();
-    }
-
     /// The open agent and a terminal side by side.
     pub fn toggle_split(&mut self, cx: &mut Context<Self>) {
         let before = self.shown();
         self.view = DeskView::Panes;
         self.split = !self.split;
-        self.see_both = false;
-        self.adding_agent = false;
         self.left(before);
         cx.notify();
     }
@@ -1273,20 +1278,6 @@ impl Hq {
         for id in before.into_iter().filter(|id| !now.contains(id)) {
             self.seen(&id);
         }
-    }
-
-    /// Add agent: shows "Who should join …?", and checks for git first.
-    pub fn toggle_adding(&mut self, cx: &mut Context<Self>) {
-        let before = self.shown_ids();
-        self.view = DeskView::Panes;
-        self.adding_agent = !self.adding_agent;
-        self.left(before);
-        if self.adding_agent
-            && let Some(folder) = self.selected.and_then(|d| self.office.desks.get(d)).map(|d| d.path.clone())
-        {
-            self.check_git(folder, cx);
-        }
-        cx.notify();
     }
 
     pub fn agent_state(&self, id: &str) -> State {
@@ -1361,8 +1352,6 @@ impl Hq {
         }
         self.selected = Some(desk);
         self.active = 0;
-        self.see_both = false;
-        self.adding_agent = false;
         self.on_term = false;
         self.term = 0;
         self.split = false;
@@ -1456,13 +1445,17 @@ impl Hq {
                     Ok(terminal) => {
                         // By folder: the desk may have moved while it started.
                         let d = hq.office.add_desk(folder.clone());
+                        let before = hq.shown();
                         let desk = &mut hq.office.desks[d];
                         desk.last_account = Some(account.clone());
                         desk.agents.push(AgentSlot { id: id.clone(), account, avatar: None, worktree });
-                        // The one who just joined is the one you see.
-                        if joining && hq.selected == Some(d) {
+                        // The one who just joined is the one you see, also
+                        // when Files, Changes or a terminal was open (D47).
+                        if hq.selected == Some(d) {
                             hq.active = hq.office.desks[d].agents.len() - 1;
-                            hq.adding_agent = false;
+                            hq.view = DeskView::Panes;
+                            hq.on_term = false;
+                            hq.left(before);
                         }
                         hq.terminals.insert(id.clone(), terminal);
                         let name = hq.office.desks[d].name();
@@ -1531,10 +1524,9 @@ impl Hq {
                             let before = hq.shown();
                             hq.term = hq.office.desks[d].terminals.len() - 1;
                             hq.on_term = !hq.split;
-                            // + Terminal (D43): the new shell's tab is the one open.
+                            // A shell you opened (D43): the new shell's tab is the one open.
                             if shell {
                                 hq.view = DeskView::Panes;
-                                hq.adding_agent = false;
                             }
                             hq.left(before);
                         }

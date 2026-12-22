@@ -70,6 +70,11 @@ pub struct WorkView {
     // Files
     tree: Option<(PathBuf, Arc<Vec<String>>)>,
     tree_loading: Option<PathBuf>,
+    /// The Show ignored switch, the ignored paths in the list (dimmed), and
+    /// whether the list has to be read again for them.
+    show_ignored: bool,
+    ignored: Arc<HashSet<String>>,
+    tree_stale: bool,
     expanded: HashSet<String>,
     rows: Arc<Vec<files::TreeRow>>,
     tree_scroll: UniformListScrollHandle,
@@ -96,6 +101,9 @@ impl WorkView {
             allowed: HashSet::new(),
             tree: None,
             tree_loading: None,
+            show_ignored: false,
+            ignored: Default::default(),
+            tree_stale: false,
             expanded: HashSet::new(),
             rows: Arc::new(vec![]),
             tree_scroll: UniformListScrollHandle::new(),

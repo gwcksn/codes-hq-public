@@ -13,6 +13,11 @@
 import { spawn } from "node:child_process";
 
 const AGENT = process.env.CODES_HQ_AGENT;
+// Commands the agent runs inherit CODES_HQ_AGENT and this plugin. So an
+// `opencode run` it starts, or the background service that starts, would
+// report its own turns as this agent's. OpenCode marks the commands and the
+// shells it opens with these; the agent itself has neither.
+const NESTED = Boolean(process.env.OPENCODE_SESSION_ID || process.env.OPENCODE_TERMINAL);
 // This build's `codes-hq-hook`, filled in when the office writes the file.
 const HOOK = "@HOOK@";
 
@@ -61,7 +66,7 @@ function errorText(data) {
 
 async function setup(ctx) {
   const noop = async () => {};
-  if (!AGENT || HOOK.startsWith("@") || typeof ctx?.event?.subscribe !== "function") return noop;
+  if (!AGENT || NESTED || HOOK.startsWith("@") || typeof ctx?.event?.subscribe !== "function") return noop;
   const controller = new AbortController();
 
   // Only top-level sessions count: a child session is a subagent at work

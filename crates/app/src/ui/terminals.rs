@@ -1,10 +1,9 @@
 //! Plain terminals at a desk (D19): their tabs, their pane's title row and
-//! "+ Terminal" (D43). The state lives in `Hq`; this only draws and forwards.
+//! opening a shell (D43). The state lives in `Hq`; this only draws and forwards.
 
 use super::Root;
 use crate::hq::{LAMP_RUNNING, LAMP_STOPPED, Run};
 use crate::theme::{self, FONT_MONO, FONT_TERM_UI};
-use codes_hq_model::office::MAX_TERMINALS_PER_DESK;
 use gpui::{
     AnyElement, Context, Div, ElementId, FontWeight, Stateful, Window, div, prelude::*, px, rgb,
 };
@@ -94,13 +93,13 @@ fn small_button(id: impl Into<ElementId>, label: &'static str) -> Stateful<Div> 
 }
 
 impl Root {
-    /// The terminal tabs after the agents', then "+ Terminal".
+    /// The terminal tabs, after the agents'.
     pub(super) fn terminal_tabs(&self, mut strip: Div, desk: usize, cx: &mut Context<Self>) -> Div {
         let hq = self.hq.read(cx);
         let Some(d) = hq.office.desks.get(desk) else { return strip };
-        let adding = hq.adding_agent || hq.on_work();
+        let on_work = hq.on_work();
         for (t, slot) in d.terminals.iter().enumerate() {
-            let on = !adding && hq.term == t && (hq.on_term || hq.split || d.agents.is_empty());
+            let on = !on_work && hq.term == t && (hq.on_term || hq.split || d.agents.is_empty());
             // Claude started here by hand shows as Claude, with its state (D36).
             let claude = hq.claude_in(&slot.id);
             let (words, color) = run_look(hq.run_of(&slot.id), slot.command.is_some());
@@ -137,14 +136,6 @@ impl Root {
                             }))
                             .child("×"),
                     ),
-            );
-        }
-        if d.terminals.len() < MAX_TERMINALS_PER_DESK && !hq.is_missing(desk) {
-            strip = strip.child(
-                tab_chip("add-term".into(), false)
-                    .on_click(cx.listener(|this, _, window, cx| this.open_shell(window, cx)))
-                    .child(div().text_size(px(16.)).child("+"))
-                    .child("Terminal"),
             );
         }
         strip
@@ -200,8 +191,8 @@ impl Root {
             .into_any_element()
     }
 
-    /// "+ Terminal" (D43): opens your shell at once, from the tab strip or
-    /// an empty desk (D24), in the open agent's own copy if it has one,
+    /// Opens your shell at once (D43), from the + menu, Ctrl+Shift+T or an
+    /// empty desk (D24), in the open agent's own copy if it has one,
     /// else the desk folder (like Changes and Files, D28).
     pub(super) fn open_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hq.update(cx, |hq, cx| {

@@ -4,6 +4,7 @@
 
 use codes_hq_model::{Account, Program};
 use codes_hq_model::git::{self, Counts, FileDiff, Status};
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -52,6 +53,18 @@ pub fn add_worktree(folder: &Path, dir: &Path, name: &str) -> Result<(), String>
     run(git(folder).args(["worktree", "add", "-b", name]).arg(dir)).map(|_| ())
 }
 
+/// A commit that isn't pushed yet, as Changes lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Commit {
+    pub id: String,
+    pub subject: String,
+    /// "2 hours ago", in git's words.
+    pub age: String,
+}
+
+/// How many unpushed commits are listed; the count is always the true one.
+pub const MAX_COMMITS: usize = 50;
+
 /// A folder's changes, as the Changes list shows them.
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
@@ -60,6 +73,12 @@ pub struct Snapshot {
     pub unstaged: Counts,
     /// Staged files that look like they hold secrets (SPEC §8b).
     pub secrets: Vec<String>,
+    /// Commits not pushed yet, newest first, at most `MAX_COMMITS`.
+    pub unpushed: Vec<Commit>,
+    pub unpushed_count: usize,
+    /// What they're measured against ("origin/main"); `None` when the branch
+    /// was never pushed, or its remote branch is gone.
+    pub pushes_to: Option<String>,
 }
 
 /// The folder's status and the `+a −d` of every file. Doesn't take git's
@@ -90,7 +109,39 @@ pub fn snapshot(folder: &Path, hide_worktrees: bool) -> Result<Snapshot, String>
     } else {
         vec![]
     };
-    Ok(Snapshot { status, staged, unstaged, secrets })
+    let (unpushed, unpushed_count, tracked) = if status.branch.is_some() { unpushed(folder) } else { Default::default() };
+    let pushes_to = status.upstream.clone().filter(|_| tracked);
+    Ok(Snapshot { status, staged, unstaged, secrets, unpushed, unpushed_count, pushes_to })
+}
+
+/// The commits of the open branch its remote doesn't have, as far as git
+/// knows without asking the remote, their number, and whether the branch has
+/// a remote branch to compare with. Without one it's the commits no remote
+/// has; without any remote there's nowhere to push, so none.
+fn unpushed(folder: &Path) -> (Vec<Commit>, usize, bool) {
+    let read = |args: &[&str]| run(git(folder).env("GIT_OPTIONAL_LOCKS", "0").args(args)).map(|o| String::from_utf8_lossy(&o).into_owned());
+    let max = format!("-n{MAX_COMMITS}");
+    let log = |range: &[&str]| read(&[&["log", "-z", &max, "--no-show-signature", "--format=%h%x1f%cr%x1f%s"], range].concat());
+    let tracked: &[&str] = &["@{upstream}..HEAD", "--"];
+    let untracked: &[&str] = &["HEAD", "--not", "--remotes", "--"];
+    let (out, range, has) = match log(tracked) {
+        Ok(out) => (out, tracked, true),
+        Err(_) if read(&["remote"]).is_ok_and(|r| !r.trim().is_empty()) => (log(untracked).unwrap_or_default(), untracked, false),
+        Err(_) => return Default::default(),
+    };
+    let list: Vec<Commit> = out
+        .split('\0')
+        .filter_map(|line| {
+            let mut f = line.splitn(3, '\x1f');
+            Some(Commit { id: f.next()?.into(), age: f.next()?.into(), subject: f.next()?.into() })
+        })
+        .collect();
+    let count = if list.len() < MAX_COMMITS {
+        list.len()
+    } else {
+        read(&[&["rev-list", "--count"], range].concat()).ok().and_then(|n| n.trim().parse().ok()).unwrap_or(list.len())
+    };
+    (list, count, has)
 }
 
 /// Lines in a small text file; `None` for a big or binary one.
@@ -297,6 +348,37 @@ pub fn list_files(folder: &Path, is_git: bool, hide_worktrees: bool) -> Vec<Stri
 
 pub const MAX_TREE: usize = 20_000;
 
+/// What git ignores in the folder, for Show ignored. A folder that is ignored
+/// as a whole is one entry ending in `/` (`target/` can hold a great many
+/// files); what's in it is read only while it is in `open`.
+pub fn ignored_files(folder: &Path, open: &HashSet<String>, hide_worktrees: bool) -> Vec<String> {
+    let args = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory"];
+    let mut files: Vec<String> = run(git(folder).env("GIT_OPTIONAL_LOCKS", "0").args(args))
+        .map(|o| o.split(|b| *b == 0).filter(|f| !f.is_empty()).map(|f| String::from_utf8_lossy(f).into_owned()).collect())
+        .unwrap_or_default();
+    let mut at = 0;
+    while at < files.len() && files.len() < MAX_TREE {
+        let dir = files[at].clone();
+        at += 1;
+        if !dir.strip_suffix('/').is_some_and(|d| open.contains(d)) {
+            continue;
+        }
+        let Ok(rd) = std::fs::read_dir(folder.join(&dir)) else { continue };
+        for e in rd.flatten().take(MAX_TREE - files.len()) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            match e.file_type() {
+                Ok(t) if t.is_dir() => files.push(format!("{dir}{name}/")),
+                Ok(_) => files.push(format!("{dir}{name}")),
+                Err(_) => {}
+            }
+        }
+    }
+    if hide_worktrees {
+        files.retain(|f| !f.starts_with(WORKTREES));
+    }
+    files
+}
+
 fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
@@ -418,11 +500,38 @@ mod tests {
         let s = snapshot(&work, true).unwrap();
         assert_eq!(s.status.staged().count(), 0);
         assert_eq!(s.status.count(), 1);
+        assert_eq!(s.unpushed[0].subject, "Add b");
+        assert_eq!((s.unpushed_count, s.pushes_to), (s.unpushed.len(), None), "never pushed");
 
         push(&work, false).unwrap();
         let s = snapshot(&work, true).unwrap();
         assert_eq!(s.status.upstream.as_deref(), Some("origin/main"));
         assert_eq!(s.status.ahead, 0);
+        assert_eq!((s.unpushed_count, s.pushes_to.as_deref()), (0, Some("origin/main")));
+
+        // More than the list holds: the count stays true.
+        let git_ok = |args: &[&str]| run(git(&work).args(args)).map(drop).unwrap();
+        for i in 0..MAX_COMMITS + 2 {
+            git_ok(&["commit", "-q", "--allow-empty", "-m", &format!("Empty {i}")]);
+        }
+        let s = snapshot(&work, true).unwrap();
+        assert_eq!((s.unpushed.len(), s.unpushed_count), (MAX_COMMITS, MAX_COMMITS + 2));
+        assert_eq!(s.unpushed[0].subject, format!("Empty {}", MAX_COMMITS + 1), "newest first");
+        // A new branch, like an agent's own copy: what no remote has.
+        git_ok(&["checkout", "-q", "-b", "side", "origin/main", "--no-track"]);
+        git_ok(&["commit", "-q", "--allow-empty", "-m", "On the side"]);
+        let s = snapshot(&work, true).unwrap();
+        assert_eq!((s.unpushed_count, s.unpushed[0].subject.as_str()), (1, "On the side"));
+        // Its remote branch is gone: the same as never pushed.
+        push(&work, false).unwrap();
+        git_ok(&["update-ref", "-d", "refs/remotes/origin/side"]);
+        let s = snapshot(&work, true).unwrap();
+        assert_eq!((s.unpushed_count, s.pushes_to), (1, None));
+        git_ok(&["checkout", "-q", "--detach"]);
+        assert_eq!(snapshot(&work, true).unwrap().unpushed_count, 0);
+        git_ok(&["checkout", "-q", "main"]);
+        git_ok(&["remote", "remove", "origin"]);
+        assert_eq!(snapshot(&work, true).unwrap().unpushed_count, 0, "nowhere to push");
 
         let marks = file_marks(&work, "a.rs");
         assert!(marks.is_empty(), "committed: nothing changed since HEAD");
@@ -431,6 +540,18 @@ mod tests {
 
         let files = list_files(&work, true, true);
         assert_eq!(files, ["a.rs", "new file.txt"]);
+
+        // Show ignored: an ignored folder is one entry until it's opened.
+        std::fs::write(work.join(".gitignore"), "build/\n*.log\n").unwrap();
+        std::fs::create_dir_all(work.join("build/deep")).unwrap();
+        std::fs::write(work.join("build/deep/out.bin"), "x").unwrap();
+        std::fs::write(work.join("run.log"), "x").unwrap();
+        let mut ignored = ignored_files(&work, &Default::default(), true);
+        ignored.sort();
+        assert_eq!(ignored, ["build/", "run.log"]);
+        let open = ["build".to_string(), "build/deep".to_string()].into();
+        let inside = ignored_files(&work, &open, true);
+        assert!(inside.contains(&"build/deep/out.bin".to_string()), "{inside:?}");
         let _ = std::fs::remove_dir_all(base);
     }
 
@@ -439,6 +560,11 @@ mod tests {
         let (work, base) = repo("fail");
         let e = commit(&work, "nothing staged").unwrap_err();
         assert!(!e.is_empty());
+        // A remote but no commits yet: nothing to list, and no error.
+        run(git(&work).args(["init", "-q", "fresh"])).unwrap();
+        let fresh = work.join("fresh");
+        run(git(&fresh).args(["remote", "add", "origin", ".."])).unwrap();
+        assert_eq!(snapshot(&fresh, true).unwrap().unpushed_count, 0);
         let _ = std::fs::remove_dir_all(base);
     }
 

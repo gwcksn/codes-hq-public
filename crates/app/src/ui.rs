@@ -6,6 +6,7 @@ mod answer;
 mod dialogs;
 mod floors;
 mod list;
+mod new_menu;
 mod rail;
 mod settings;
 mod terminals;
@@ -50,7 +51,7 @@ const LIGHTS_MIDDLE: f32 = 39.;
 
 pub struct Root {
     hq: Entity<Hq>,
-    /// The attached panes (one, or two with See both or Split): agent or
+    /// The attached panes (one, or two with Agent + terminal): agent or
     /// terminal id, the herdr-core terminal, the view.
     terms: Vec<(String, codes_hq_backend::TerminalId, Entity<TermView>, Subscription)>,
     /// Commands attached in the background (D19), not on screen.
@@ -76,6 +77,8 @@ pub struct Root {
     floors_open: bool,
     /// The "Work ▾" menu in the desk header is open.
     floor_menu: bool,
+    /// The desk whose + menu is open (D47).
+    new_menu: Option<usize>,
     /// The agent whose long question shows whole under its waiting line (E3).
     ask_open: Option<String>,
     /// The agent whose question card is open beside the rail (E3).
@@ -149,6 +152,7 @@ impl Root {
             dress: None,
             floors_open: false,
             floor_menu: false,
+            new_menu: None,
             ask_open: None,
             ask_pop: None,
             floor_ask: Default::default(),
@@ -267,6 +271,10 @@ impl Root {
     /// Claude Code or Hyprland. They're caught before the terminal sees them.
     /// Esc closes Settings or Change avatar.
     fn shortcut(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.new_menu_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let m = &ev.keystroke.modifiers;
         if ev.keystroke.key == "escape" && !m.modified() && self.floors_open {
             // The Floors window's own keys handle Esc while it has them.
@@ -311,10 +319,7 @@ impl Root {
                     self.office_event(&OfficeEvent::PickAgent(selected.unwrap(), seat), window, cx);
                 }
             }
-            "b" if seats > 1 => {
-                self.hq.update(cx, |hq, cx| hq.toggle_see_both(cx));
-                self.focus_terminal(window, cx);
-            }
+            "t" => self.open_shell(window, cx),
             "a" => self.open_add(window, cx),
             "o" => self.toggle_office(window, cx),
             "," | "<" => self.set_settings(!self.settings_open, cx),
@@ -362,6 +367,36 @@ impl Root {
                         let floor = hq.floor_for_new_desks();
                         hq.add_desks(folders, floor, cx);
                     }),
+                    Ok(Err(e)) => this.hq.update(cx, |hq, cx| {
+                        hq.notice = Some(format!("The folder picker didn't open: {e}"));
+                        cx.notify();
+                    }),
+                    _ => {}
+                }
+                this.focus_terminal(window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Change folder: the same picker, for one folder, which the desk moves to.
+    fn open_change_folder(&mut self, desk: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picking || !self.hq.update(cx, |hq, cx| hq.can_change_folder(desk, cx)) {
+            return;
+        }
+        let Some(old) = self.hq.read(cx).office.desks.get(desk).map(|d| d.path.clone()) else { return };
+        self.picking = true;
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Change folder".into()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = rx.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.picking = false;
+                match answer {
+                    Ok(Ok(Some(folders))) => {
+                        if let Some(new) = folders.into_iter().next() {
+                            this.hq.update(cx, |hq, cx| hq.change_folder(&old, new, cx));
+                        }
+                    }
                     Ok(Err(e)) => this.hq.update(cx, |hq, cx| {
                         hq.notice = Some(format!("The folder picker didn't open: {e}"));
                         cx.notify();
@@ -962,54 +997,29 @@ impl Root {
     }
 
     /// "Who should sit here?" for a desk with nobody at it (SPEC §5), or
-    /// only Remove desk when its folder is gone (SPEC §13).
+    /// only Change folder and Remove desk when its folder is gone (SPEC §13).
     fn chooser(&self, desk: usize, cx: &mut Context<Self>) -> AnyElement {
-        let (joining, own_copy, is_git, room_for_term) = {
+        let room_for_term = self.hq.read(cx).office.desks[desk].terminals.len() < codes_hq_model::office::MAX_TERMINALS_PER_DESK;
+        let (starting, missing, last, path, accent) = {
             let hq = self.hq.read(cx);
             let d = &hq.office.desks[desk];
-            let room = d.terminals.len() < codes_hq_model::office::MAX_TERMINALS_PER_DESK;
-            (hq.adding_agent && !d.agents.is_empty(), hq.own_copy, hq.git.get(&d.path).copied(), room)
-        };
-        let (starting, missing, last, path, accent, mut accounts) = {
-            let hq = self.hq.read(cx);
-            let d = &hq.office.desks[desk];
-            // Accounts turned off in Settings › Agents aren't offered (E6).
-            // Another program says so on its card: "OpenCode · Work".
-            let accounts: Vec<_> = hq
-                .config
-                .enabled_accounts()
-                .map(|(k, a)| {
-                    let label = if a.program.is_claude() || a.label == a.program.label() { a.label.clone() } else { format!("{} \u{b7} {}", a.program.label(), a.label) };
-                    // OpenCode's own character on its card (D42), the desk's avatar elsewhere.
-                    let avatar = hq.avatar_for(None, d.avatars.first().copied().flatten(), k).sprite_name();
-                    (k.clone(), label, hq.config.outfit(k), avatar)
-                })
-                .collect();
             (
                 hq.is_starting(desk),
                 hq.is_missing(desk),
                 d.last_account.clone(),
                 crate::add::tilde(&d.path),
                 hq.accent(desk),
-                accounts,
             )
         };
-        accounts.sort_by_key(|(k, _, _, _)| (k != "claude", k.clone()));
-        let name = self.hq.read(cx).office.desks[desk].name();
-        // A second agent gets the partner colour and doesn't show "last used".
-        let accent = if joining { theme::partner_accent(accent) } else { accent };
-        let last = if joining { None } else { last };
         let title: SharedString = if missing {
             "This folder is gone".into()
         } else if starting {
             "Starting…".into()
-        } else if joining {
-            format!("Who should join {name}?").into()
         } else {
             "Who should sit here?".into()
         };
         let mut cards = div().flex().gap(px(14.));
-        for (key, label, outfit, avatar) in accounts {
+        for new_menu::Choice { key, label, outfit, avatar } in self.choices(desk, cx) {
             let is_last = last.as_deref() == Some(key.as_str());
             let note = if is_last { format!("{} · last used", label.trim_end_matches(" account")) } else { label };
             let face = self.character(Who(avatar, outfit.sprite(), "idle", accent), 110., None, cx);
@@ -1085,6 +1095,24 @@ impl Root {
                     .child(div().font_family(FONT_MONO).text_size(px(13.)).text_color(rgb(theme::pal().term_muted)).child(">_"))
                     .child("Terminal"),
             );
+        let button = |id: &'static str| {
+            div()
+                .id(id)
+                .flex_none()
+                .h(px(44.))
+                .px_4()
+                .flex()
+                .items_center()
+                .rounded(px(12.))
+                .border_1()
+                .border_color(rgb(theme::pal().term_border))
+                .font_family(FONT_TITLE)
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(15.))
+                .text_color(rgb(theme::pal().term_text))
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(theme::pal().term_panel)))
+        };
         let remove = div()
             .flex()
             .items_center()
@@ -1095,30 +1123,26 @@ impl Root {
             .border_color(rgb(theme::pal().term_line))
             .child(
                 div().font_family(FONT_UI).text_size(px(15.)).text_color(rgb(theme::pal().term_muted)).child(if missing {
-                    "It was moved or deleted. Remove the desk, or put the folder back."
+                    "It was moved or deleted. Pick its new folder, remove the desk, or put the folder back."
                 } else {
                     "Done with this project? Your files stay where they are."
                 }),
             )
             .child(
                 div()
-                    .id("remove-desk")
-                    .flex_none()
-                    .h(px(44.))
-                    .px_4()
                     .flex()
-                    .items_center()
-                    .rounded(px(12.))
-                    .border_1()
-                    .border_color(rgb(theme::pal().term_border))
-                    .font_family(FONT_TITLE)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_size(px(15.))
-                    .text_color(rgb(theme::pal().term_text))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(theme::pal().term_panel)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.hq.update(cx, |hq, cx| hq.remove_desk(desk, cx))))
-                    .child("Remove desk"),
+                    .flex_none()
+                    .gap_2()
+                    .child(
+                        button("change-folder")
+                            .on_click(cx.listener(move |this, _, window, cx| this.open_change_folder(desk, window, cx)))
+                            .child("Change folder"),
+                    )
+                    .child(
+                        button("remove-desk")
+                            .on_click(cx.listener(move |this, _, _, cx| this.hq.update(cx, |hq, cx| hq.remove_desk(desk, cx))))
+                            .child("Remove desk"),
+                    ),
             );
         div()
             .id("chooser")
@@ -1144,102 +1168,14 @@ impl Root {
                     )
                     .child(div().font_family(FONT_MONO).text_size(px(14.)).text_color(rgb(theme::pal().term_muted)).child(path)),
             )
-            .when(joining && !starting, |el| {
-                el.child(self.where_to_work(own_copy, is_git, cx)).child(
-                    div()
-                        .font_family(FONT_TITLE)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(18.))
-                        .text_color(rgb(theme::pal().term_text))
-                        .child("Pick an account to start"),
-                )
-            })
             .when(!starting && !missing, |el| el.child(cards))
-            .when(!starting && !missing && !joining && room_for_term, |el| el.child(terminal))
-            .when(!starting && !joining, |el| el.child(remove))
+            .when(!starting && !missing && room_for_term, |el| el.child(terminal))
+            .when(!starting, |el| el.child(remove))
             .into_any_element()
     }
 
-    /// Add agent: in its own copy (default) or the same folder (SPEC §8).
-    fn where_to_work(&self, own_copy: bool, is_git: Option<bool>, cx: &mut Context<Self>) -> AnyElement {
-        let copy_ok = is_git == Some(true);
-        let copy_on = own_copy && copy_ok;
-        let option = |id: &'static str, on: bool, enabled: bool, title: &'static str, body: String| {
-            div()
-                .id(id)
-                .flex()
-                .items_start()
-                .gap_3()
-                .py_3()
-                .px(px(14.))
-                .rounded(px(16.))
-                .border_2()
-                .border_color(rgb(if on { 0xA98BFF } else { theme::pal().term_line }))
-                .when(enabled, |d| d.cursor_pointer())
-                .when(!enabled, |d| d.opacity(0.55))
-                .child(
-                    div()
-                        .flex_none()
-                        .mt(px(2.))
-                        .size(px(20.))
-                        .rounded_full()
-                        .border_2()
-                        .border_color(rgb(if on { 0xA98BFF } else { theme::pal().term_border }))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .when(on, |d| d.child(div().size(px(10.)).rounded_full().bg(rgb(0xA98BFF)))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(div().font_family(FONT_UI).font_weight(FontWeight::BOLD).text_size(px(16.)).text_color(rgb(theme::pal().term_text)).child(title))
-                        .child(div().font_family(FONT_UI).text_size(px(15.)).text_color(rgb(theme::pal().term_muted)).child(body)),
-                )
-        };
-        let copy_body = match is_git {
-            Some(true) => "A git worktree with its own branch. The agents can\u{2019}t overwrite each other, and you merge when ready.".to_string(),
-            Some(false) => "Not available: this folder isn\u{2019}t a git repository, so there\u{2019}s no copy to make.".to_string(),
-            None => "Checking whether this folder is a git repository…".to_string(),
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .child(
-                div()
-                    .font_family(FONT_TITLE)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(18.))
-                    .text_color(rgb(theme::pal().term_text))
-                    .child("Where should it work?"),
-            )
-            .child(option("own-copy", copy_on, copy_ok, "In its own copy", copy_body).when(copy_ok, |d| {
-                d.on_click(cx.listener(|this, _, _, cx| this.hq.update(cx, |hq, cx| {
-                    hq.own_copy = true;
-                    cx.notify();
-                })))
-            }))
-            .child(
-                option(
-                    "same-folder",
-                    !copy_on,
-                    true,
-                    "In the same folder",
-                    "Both edit the same files. Good for a second agent that only reads or reviews.".into(),
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.hq.update(cx, |hq, cx| {
-                    hq.own_copy = false;
-                    cx.notify();
-                }))),
-            )
-            .into_any_element()
-    }
-
-    /// One tab per agent, then Add agent or See both (SPEC §7), drawn like
-    /// herdr desktop's tabs.
+    /// One tab per agent and terminal, then + , Files and Changes on the
+    /// right (SPEC §7, D47), like herdr desktop's tab row.
     fn tabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let hq = self.hq.read(cx);
         let desk = hq.selected?;
@@ -1249,7 +1185,7 @@ impl Root {
         }
         let chip = terminals::tab_chip;
         // Changes or Files open: no agent or terminal tab is the open one.
-        let adding = hq.adding_agent || hq.on_work();
+        let on_work = hq.on_work();
         let mut strip = div()
             .flex_none()
             .flex()
@@ -1261,8 +1197,8 @@ impl Root {
             .bg(rgb(theme::pal().term_chrome));
         for (m, a) in d.agents.iter().enumerate() {
             let state = hq.agent_state(&a.id);
-            let current = !adding && !hq.on_term && hq.active == m;
-            let on = !adding && (current || (!hq.on_term && hq.see_both && d.agents.len() > 1) || (hq.split && hq.active == m));
+            let current = !on_work && !hq.on_term && hq.active == m;
+            let on = current || (!on_work && hq.split && hq.active == m);
             strip = strip.child(
                 chip(("tab", m).into(), on)
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -1283,31 +1219,48 @@ impl Root {
                             .child((m + 1).to_string()),
                     )
                     .child(a.account.clone())
-                    .child(div().text_color(rgb(theme::pal().term_muted)).child(theme::state_title(state)))
                     .child(div().size(px(8.)).rounded_full().bg(rgb(theme::state_dot(state)))),
-            );
-        }
-        if d.agents.len() < codes_hq_model::office::MAX_AGENTS_PER_DESK {
-            strip = strip.child(
-                chip("add-agent".into(), hq.adding_agent)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.hq.update(cx, |hq, cx| hq.toggle_adding(cx));
-                        this.focus_terminal(window, cx);
-                    }))
-                    .child(div().text_size(px(16.)).child("+"))
-                    .child("Add agent"),
             );
         }
         strip = self.terminal_tabs(strip, desk, cx);
         let hq = self.hq.read(cx);
         let d = &hq.office.desks[desk];
-        // The view buttons, on the right: Changes and Files (D28), then
-        // See both or Agent + terminal.
-        let mut views = div().ml_auto().flex().items_center().gap(px(6.));
-        let view = hq.view;
+        if hq.is_starting(desk) {
+            strip = strip.child(chip("starting".into(), false).cursor_default().child("Starting…"));
+        }
+        let has_both = !d.agents.is_empty() && !d.terminals.is_empty();
+        let (split, view, missing) = (hq.split, hq.view, hq.is_missing(desk));
         let work = hq.work_folder();
         let is_git = work.as_ref().and_then(|(f, _)| hq.git.get(f)).copied();
         let changed = work.as_ref().and_then(|(f, _)| hq.snaps.get(f)).map(|s| s.status.count());
+        let unpushed = work.as_ref().and_then(|(f, _)| hq.snaps.get(f)).map_or(0, |s| s.unpushed_count);
+        // An icon in the colour of its button's words.
+        let icon = |on: bool, draw: fn(gpui::Bounds<gpui::Pixels>, &mut Window, u32)| {
+            let ink = if on { theme::pal().term_text } else { theme::pal().term_muted };
+            canvas(|_, _, _| {}, move |b, _, window, _| draw(b, window, ink)).size(px(12.))
+        };
+        let mut views = div().ml_auto().flex().items_center().gap(px(6.));
+        if !missing {
+            views = views.child(self.new_button(desk, cx));
+        }
+        if has_both {
+            views = views.child(
+                chip("split".into(), split)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.hq.update(cx, |hq, cx| hq.toggle_split(cx));
+                        this.focus_terminal(window, cx);
+                    }))
+                    .tooltip(rail::side_tip(0., true, "Agent + terminal", None))
+                    .child(icon(split, split_icon)),
+            );
+        }
+        if is_git.is_some() {
+            let on = view == DeskView::Files;
+            views = views.child(chip("files".into(), on).child(icon(on, file_icon)).child("Files").on_click(cx.listener(move |this, _, window, cx| {
+                this.hq.update(cx, |hq, cx| hq.show_view(if on { DeskView::Panes } else { DeskView::Files }, cx));
+                this.focus_terminal(window, cx);
+            })));
+        }
         if is_git == Some(true) {
             let on = view == DeskView::Changes;
             views = views.child(
@@ -1316,6 +1269,7 @@ impl Root {
                         this.hq.update(cx, |hq, cx| hq.show_view(if on { DeskView::Panes } else { DeskView::Changes }, cx));
                         this.focus_terminal(window, cx);
                     }))
+                    .child(icon(on, branch_icon))
                     .child("Changes")
                     .when_some(changed.filter(|n| *n > 0), |c, n| {
                         c.child(
@@ -1327,34 +1281,8 @@ impl Root {
                                 .text_color(rgb(theme::pal().term_text))
                                 .child(n.to_string()),
                         )
-                    }),
-            );
-        }
-        if is_git.is_some() {
-            let on = view == DeskView::Files;
-            views = views.child(chip("files".into(), on).child("Files").on_click(cx.listener(move |this, _, window, cx| {
-                this.hq.update(cx, |hq, cx| hq.show_view(if on { DeskView::Panes } else { DeskView::Files }, cx));
-                this.focus_terminal(window, cx);
-            })));
-        }
-        if d.agents.len() > 1 {
-            views = views.child(
-                chip("see-both".into(), hq.see_both)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.hq.update(cx, |hq, cx| hq.toggle_see_both(cx));
-                        this.focus_terminal(window, cx);
-                    }))
-                    .child(if d.agents.len() > 2 { "See all" } else { "See both" }),
-            );
-        }
-        if !d.agents.is_empty() && !d.terminals.is_empty() {
-            views = views.child(
-                chip("split".into(), hq.split)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.hq.update(cx, |hq, cx| hq.toggle_split(cx));
-                        this.focus_terminal(window, cx);
-                    }))
-                    .child("Agent + terminal"),
+                    })
+                    .when(unpushed > 0, |c| c.child(div().text_size(px(12.)).child(format!("↑{unpushed}")))),
             );
         }
         Some(strip.child(views).into_any_element())
@@ -1454,7 +1382,7 @@ impl Root {
                         .flex()
                         .items_center()
                         .gap(px(5.))
-                        .child(canvas(|_, _, _| {}, |b, _, window, _| branch_icon(b, window)).size(px(12.)))
+                        .child(canvas(|_, _, _| {}, |b, _, window, _| branch_icon(b, window, theme::pal().term_muted)).size(px(12.)))
                         .child(name),
                 )
             })
@@ -1736,9 +1664,9 @@ fn pencil(b: gpui::Bounds<gpui::Pixels>, window: &mut Window) {
     }
 }
 
-/// The branch mark in the status bar: a main line and a branch that
+/// The branch mark in the status bar and on Changes: a main line and a branch that
 /// curves off it, each ending in a ring (12 px).
-fn branch_icon(b: gpui::Bounds<gpui::Pixels>, window: &mut Window) {
+fn branch_icon(b: gpui::Bounds<gpui::Pixels>, window: &mut Window, ink: u32) {
     let o = b.origin;
     let at = |x: f32, y: f32| gpui::point(o.x + px(x), o.y + px(y));
     let mut p = gpui::PathBuilder::stroke(px(1.2));
@@ -1757,8 +1685,32 @@ fn branch_icon(b: gpui::Bounds<gpui::Pixels>, window: &mut Window) {
     p.move_to(at(9., 5.1));
     p.curve_to(at(3.5, 7.8), at(9., 7.8));
     if let Ok(path) = p.build() {
-        window.paint_path(path, rgb(theme::pal().term_muted));
+        window.paint_path(path, rgb(ink));
     }
+}
+
+/// Lines through points on a 12 px square, each list one stroke.
+fn strokes(b: gpui::Bounds<gpui::Pixels>, window: &mut Window, ink: u32, lines: &[&[(f32, f32)]]) {
+    let mut p = gpui::PathBuilder::stroke(px(1.2));
+    for line in lines {
+        for (i, (x, y)) in line.iter().enumerate() {
+            let q = gpui::point(b.origin.x + px(*x), b.origin.y + px(*y));
+            if i == 0 { p.move_to(q) } else { p.line_to(q) }
+        }
+    }
+    if let Ok(path) = p.build() {
+        window.paint_path(path, rgb(ink));
+    }
+}
+
+/// A sheet with a folded corner, on Files.
+fn file_icon(b: gpui::Bounds<gpui::Pixels>, window: &mut Window, ink: u32) {
+    strokes(b, window, ink, &[&[(7., 1.), (2., 1.), (2., 11.), (10., 11.), (10., 4.), (7., 1.), (7., 4.), (10., 4.)]]);
+}
+
+/// A window cut in two, on Agent + terminal.
+fn split_icon(b: gpui::Bounds<gpui::Pixels>, window: &mut Window, ink: u32) {
+    strokes(b, window, ink, &[&[(1., 1.), (11., 1.), (11., 11.), (1., 11.), (1., 1.)], &[(1., 6.5), (11., 6.5)]]);
 }
 
 /// Ctrl+Shift+1…9: the agent number a key stands for, from 0. With Shift

@@ -19,6 +19,7 @@ fn avatar_title(a: Avatar) -> &'static str {
         Avatar::Cat => "Ginger cat",
         Avatar::Owl => "Pink owl",
         Avatar::Opencode => "Grey raccoon",
+        Avatar::Chick => "Rooster chick",
     }
 }
 
@@ -114,13 +115,13 @@ impl Root {
             let hq = self.hq.read(cx);
             (hq.office.desks.get(desk).map(|d| d.name()).unwrap_or_default(), hq.avatar_of(desk, seat))
         };
-        let mut cards = div().flex().gap(px(14.));
+        let mut cards = div().flex().flex_wrap().justify_center().gap(px(14.));
         for &a in Avatar::ALL {
             let on = current == a;
             cards = cards.child(
                 div()
                     .id(SharedString::from(format!("dress-{}", a.sprite_name())))
-                    .flex_1()
+                    .w(px(150.))
                     .flex()
                     .flex_col()
                     .items_center()
@@ -178,6 +179,6 @@ impl Root {
                     )
                     .child(Self::done_button("dress-done").on_click(cx.listener(move |this, _, _, cx| close(this, cx)))),
             );
-        self.dialog("dress", 660., card, close, cx)
+        self.dialog("dress", 1040., card, close, cx)
     }
 }

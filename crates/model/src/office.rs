@@ -30,6 +30,8 @@ pub enum Avatar {
     Owl,
     /// The grey raccoon (D42), OpenCode's character; for OpenCode accounts.
     Opencode,
+    /// The rooster chick (D46), after Lumo from the Hermes companion.
+    Chick,
 }
 
 impl Avatar {
@@ -39,6 +41,7 @@ impl Avatar {
         Avatar::Cat,
         Avatar::Owl,
         Avatar::Opencode,
+        Avatar::Chick,
     ];
 
     /// The name in sprite file names (`robot_claude_idle.png`).
@@ -48,6 +51,7 @@ impl Avatar {
             Avatar::Cat => "cat",
             Avatar::Owl => "owl",
             Avatar::Opencode => "opencode",
+            Avatar::Chick => "chick",
         }
     }
 }
@@ -275,6 +279,21 @@ impl Office {
         (index < self.desks.len()).then(|| self.desks.remove(index))
     }
 
+    /// Points a desk at another folder. The desk keeps its place, avatars and
+    /// last account. False when that folder already has a desk.
+    pub fn set_folder(&mut self, index: usize, path: PathBuf) -> bool {
+        if self.desk_index(&path).is_some() {
+            return false;
+        }
+        match self.desks.get_mut(index) {
+            Some(d) => {
+                d.path = path;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Makes the floors whole: an old office gets its floors as "Floor 1",
     /// "Floor 2", … the way they were filled before (D31), every desk gets a
     /// floor that exists, and the desks are put in floor order.
@@ -422,6 +441,13 @@ impl Office {
 mod tests {
     use super::*;
     use crate::files::temp_dir;
+
+    #[test]
+    fn chick_avatar_is_listed_and_named() {
+        assert!(Avatar::ALL.contains(&Avatar::Chick));
+        assert_eq!(Avatar::Chick.sprite_name(), "chick");
+        assert_eq!(serde_json::to_string(&Avatar::Chick).unwrap(), "\"chick\"");
+    }
 
     #[test]
     fn opencode_avatar_is_listed_and_named() {
@@ -637,6 +663,19 @@ mod tests {
         assert_eq!(o.remove_desk(1).unwrap().path, Path::new("/b"));
         assert_eq!(o.desks.iter().map(|d| d.name()).collect::<Vec<_>>(), ["a", "c"]);
         assert!(o.remove_desk(9).is_none());
+    }
+
+    #[test]
+    fn changing_a_desks_folder_keeps_its_place() {
+        let mut o = Office::default();
+        o.add_desk("/a".into());
+        o.add_desk("/b".into());
+        o.desks[0].last_account = Some("cwork".into());
+        assert!(!o.set_folder(0, "/b".into()), "taken by the other desk");
+        assert!(o.set_folder(0, "/c".into()));
+        assert_eq!(o.desks[0].path, Path::new("/c"));
+        assert_eq!(o.desks[0].last_account.as_deref(), Some("cwork"));
+        assert!(!o.set_folder(9, "/d".into()));
     }
 
     #[test]

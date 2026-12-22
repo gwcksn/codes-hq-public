@@ -41,7 +41,12 @@ impl OfficeView {
                 .take(11)
                 .map(|d| hq.office.desks[d].agents.iter().any(|a| hq.agent_state(&a.id) != State::NoSession))
                 .collect();
-            let lamp = Self::floor_dots(hq, f).first().copied();
+            // The most urgent agent on the floor: needs you, done or working.
+            let lamp = hq
+                .floor_desks(f)
+                .flat_map(|d| hq.office.desks[d].agents.iter().map(|a| hq.agent_state(&a.id)))
+                .filter(|s| matches!(s, State::NeedsYou | State::Done | State::Working))
+                .max_by_key(|s| s.urgency());
             let mut windows = div().flex_none().flex().gap(px(2.));
             for on_ in lit {
                 windows = windows.child(

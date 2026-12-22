@@ -127,6 +127,8 @@ The plugin is `crates/model/opencode/index.js`. At every start the app writes it
 
 Only top-level sessions count (`ctx.session.get` has no `parentID`), except permission questions, like Claude's subagents. For a permission question the plugin keeps the hook running; when the hook prints the office's answer (D37), the plugin calls `ctx.permission.reply({sessionID, requestID, decision: "once" | "reject"})`. OpenCode's own prompt stays usable, and answering there sends `permission.replied`, which ends the hook's wait as for Claude.
 
+An `opencode` that the agent itself runs (`opencode run …` in its shell, or the background service that starts) inherits `CODES_HQ_AGENT` and the plugin. The plugin does nothing there, or that run's turns would replace the agent's state: OpenCode sets `OPENCODE_SESSION_ID` for commands and `OPENCODE_TERMINAL` for shells it opens, and the app starts the agent with both empty.
+
 An `other` account gets no hooks and no plugin. Its record stays idle from the start until herdr-core says `finished`.
 
 ## A second agent in its own copy

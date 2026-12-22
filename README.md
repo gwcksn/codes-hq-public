@@ -113,7 +113,7 @@ All are `Ctrl+Shift`, so they don't clash with Claude Code or your shell:
 | `Ctrl+Shift+N` | Next agent that needs you |
 | `Ctrl+Shift+↑` / `↓` | Previous / next desk |
 | `Ctrl+Shift+1` / `2` | Agent 1 or 2 at this desk |
-| `Ctrl+Shift+B` | See both agents |
+| `Ctrl+Shift+T` | New terminal at this desk |
 | `Ctrl+Shift+A` | Add project |
 | `Ctrl+Shift+O` | Fold the office into a sidebar, or open it again |
 | `Ctrl+Shift+,` | Settings |

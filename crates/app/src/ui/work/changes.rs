@@ -113,7 +113,7 @@ impl WorkView {
         let blocking: Vec<String> =
             snap.secrets.iter().filter(|s| !self.allowed.contains(&(folder.to_path_buf(), (*s).clone()))).cloned().collect();
         let can_commit = busy.is_none() && staged > 0 && !draft.trim().is_empty() && blocking.is_empty();
-        let ahead = snap.status.ahead;
+        let ahead = snap.unpushed_count;
         let can_push = busy.is_none() && (ahead > 0 || (snap.status.upstream.is_none() && snap.status.branch.is_some()));
 
         let header = div()
@@ -340,6 +340,29 @@ impl WorkView {
         }
         if staged.is_empty() && changed.is_empty() {
             col = col.child(div().px(px(6.)).py(px(8.)).text_color(rgb(p.term_muted)).child("No changes. Everything is committed."));
+        }
+        if snap.unpushed_count > 0 {
+            col = col.child(heading("Not pushed", snap.unpushed_count).when_some(snap.pushes_to.clone(), |h, to| {
+                h.child(div().text_size(px(12.)).text_color(rgb(p.term_muted)).child(format!("to {to}")))
+            }));
+            for c in &snap.unpushed {
+                let dim = || div().flex_none().text_size(px(12.)).text_color(rgb(p.term_muted));
+                col = col.child(
+                    div()
+                        .h(px(26.))
+                        .px(px(6.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(c.subject.clone()))
+                        .child(dim().font_family(FONT_MONO).child(c.id.clone()))
+                        .child(dim().child(c.age.clone())),
+                );
+            }
+            let more = snap.unpushed_count.saturating_sub(snap.unpushed.len());
+            if more > 0 {
+                col = col.child(div().px(px(6.)).py(px(4.)).text_size(px(12.)).text_color(rgb(p.term_muted)).child(format!("and {more} more")));
+            }
         }
         col.into_any_element()
     }
