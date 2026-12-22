@@ -3,6 +3,7 @@
 use crate::{AgentRecord, Answer, Paths, paths::valid_agent_id};
 use std::io::Write;
 use std::path::Path;
+use std::time::Duration;
 
 /// Writes to a temporary file next to `path`, then renames it over `path`.
 /// A rename within one folder is atomic, so readers see the old or the new
@@ -72,6 +73,23 @@ pub fn agent_id_of(path: &Path) -> Option<String> {
     valid_agent_id(stem).then(|| stem.to_string())
 }
 
+/// Removes the state, lock and answer files of agents not in `keep`. Files
+/// newer than `grace` stay: they may belong to an agent just started.
+pub fn sweep(paths: &Paths, keep: &[String], grace: Duration) {
+    for dir in [paths.agents_dir(), paths.answers_dir()] {
+        let Ok(entries) = std::fs::read_dir(dir) else { continue };
+        for e in entries.flatten() {
+            let path = e.path();
+            let ours = path.extension().is_some_and(|x| x == "json" || x == "lock");
+            let id = path.file_stem().and_then(|s| s.to_str()).filter(|s| ours && valid_agent_id(s));
+            let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a >= grace));
+            if old && id.is_some_and(|id| !keep.iter().any(|k| k == id)) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn temp_dir(name: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("codes-hq-test-{name}-{}", std::process::id()));
@@ -102,6 +120,23 @@ mod tests {
         let paths = Paths::under(&temp_dir("badid"));
         assert!(write_agent(&paths, "../evil", &AgentRecord::default()).is_err());
         assert_eq!(read_agent(&paths, "../evil"), None);
+    }
+
+    #[test]
+    fn sweep_removes_only_agents_that_are_gone() {
+        let paths = Paths::under(&temp_dir("sweep"));
+        for id in ["kept", "gone"] {
+            write_agent(&paths, id, &AgentRecord::default()).unwrap();
+            write_answer(&paths, id, &Answer { key: String::new(), allow: true }).unwrap();
+        }
+        std::fs::write(paths.agents_dir().join("gone.lock"), "").unwrap();
+        let keep = ["kept".to_string()];
+        sweep(&paths, &keep, Duration::from_secs(60));
+        assert!(read_agent(&paths, "gone").is_some(), "too new to remove");
+        sweep(&paths, &keep, Duration::ZERO);
+        assert!(read_agent(&paths, "kept").is_some() && read_answer(&paths, "kept").is_some());
+        assert!(read_agent(&paths, "gone").is_none() && read_answer(&paths, "gone").is_none());
+        assert!(!paths.agents_dir().join("gone.lock").exists());
     }
 
     #[test]

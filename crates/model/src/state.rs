@@ -234,6 +234,16 @@ impl HookEvent {
     }
 }
 
+/// What the app keeps when the record it holds (`had`) is read again. A
+/// hook that gave up only removes its question: the app may know better by
+/// now (you answered in the terminal), so only the buttons go.
+pub fn reread(had: Option<&AgentRecord>, read: AgentRecord) -> AgentRecord {
+    match had {
+        Some(had) if read.ask.is_none() && had.updated_ms == read.updated_ms => AgentRecord { ask: None, ..had.clone() },
+        _ => read,
+    }
+}
+
 /// The state after `event`. Pure: the same inputs always give the same output.
 pub fn next(rec: &AgentRecord, event: &Event) -> AgentRecord {
     let mut out = rec.clone();
@@ -448,6 +458,20 @@ mod tests {
             assert_eq!(after(State::Working, &ev).state, State::Working, "{name}");
             assert_eq!(after(State::Done, &ev).state, State::Done, "{name}");
         }
+    }
+
+    #[test]
+    fn a_withdrawn_question_keeps_what_the_app_knows() {
+        let ask = Some(Ask { key: "1".into(), ..Default::default() });
+        let disk = AgentRecord { state: State::NeedsYou, ask: None, updated_ms: 100, ..Default::default() };
+        // Answered in the terminal: stays working.
+        assert_eq!(reread(Some(&rec(State::Working)), disk.clone()).state, State::Working);
+        // Still waiting: stays so, without buttons.
+        let waiting = AgentRecord { ask, ..disk.clone() };
+        assert_eq!(reread(Some(&waiting), disk.clone()), disk);
+        // A newer event always counts.
+        let newer = AgentRecord { updated_ms: 101, ..disk };
+        assert_eq!(reread(Some(&rec(State::Working)), newer.clone()), newer);
     }
 
     // Row: PermissionRequest → needs you, with tool and command.

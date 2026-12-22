@@ -7,6 +7,16 @@ use futures::channel::mpsc::UnboundedSender;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// A start-up error, before there is a window. Waits, as the app exits next.
+pub fn error(body: &str) {
+    #[cfg(not(target_os = "macos"))]
+    let _ = Command::new("notify-send").args(["--app-name=Codes HQ", "--urgency=critical", "--", "Codes HQ didn't start", body]).status();
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("osascript")
+        .args(["-e", "on run argv\n display notification (item 1 of argv) with title \"Codes HQ didn't start\"\nend run", body])
+        .status();
+}
+
 /// Shows a notification. If you click it, `agent` is sent on `clicked`.
 #[cfg(not(target_os = "macos"))]
 pub fn send(title: String, body: String, agent: String, clicked: UnboundedSender<String>) {

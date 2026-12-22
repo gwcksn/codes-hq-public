@@ -199,7 +199,7 @@ impl WorkView {
     fn load_tree(&mut self, folder: &Path, is_git: bool, hide: bool, snap: Option<&Snapshot>, cx: &mut Context<Self>) {
         let missing_new = snap.is_some_and(|s| {
             let listed = self.tree.as_ref().map(|t| &t.1);
-            s.status.entries.iter().filter(|e| e.unstaged == Some(Kind::Untracked)).any(|e| listed.is_some_and(|l| l.binary_search(&e.path).is_err()))
+            s.status.entries.iter().filter(|e| e.unstaged == Some(Kind::Untracked)).any(|e| e.path.strip_prefix(&s.prefix).is_some_and(|p| listed.is_some_and(|l| l.binary_search_by(|f| f.as_str().cmp(p)).is_err())))
         });
         let have = self.tree.as_ref().is_some_and(|t| t.0 == folder);
         if (have && !missing_new && !self.tree_stale) || self.tree_loading.as_deref() == Some(folder) {
@@ -209,7 +209,7 @@ impl WorkView {
         let open = self.show_ignored.then(|| self.expanded.clone()).filter(|_| is_git);
         let first = !have;
         self.tree_loading = Some(folder.to_path_buf());
-        let changed: Vec<String> = snap.map(|s| s.status.entries.iter().map(|e| e.path.clone()).collect()).unwrap_or_default();
+        let changed: Vec<String> = snap.map(|s| s.status.entries.iter().filter_map(|e| e.path.strip_prefix(&s.prefix).map(String::from)).collect()).unwrap_or_default();
         let f = folder.to_path_buf();
         cx.spawn(async move |this, cx| {
             let g = f.clone();
@@ -272,7 +272,7 @@ impl WorkView {
             range
                 .map(|ix| {
                     let r = &rows[ix];
-                    let kind = if r.dir { None } else { snap.as_ref().and_then(|s| s.status.kind_of(&r.path)) };
+                    let kind = if r.dir { None } else { snap.as_ref().and_then(|s| s.status.kind_of(&format!("{}{}", s.prefix, r.path))) };
                     let on = active.as_deref() == Some(r.path.as_str());
                     let color = kind.map_or(if r.dir { p.term_text } else { p.term_fg }, letter_color);
                     let dim = ignored.contains(&r.path) || parents(&r.path).any(|d| ignored.contains(&d));
@@ -397,7 +397,10 @@ impl WorkView {
     fn refresh_open(&mut self, snap: Option<&Snapshot>, cx: &mut Context<Self>) {
         let look = theme::look();
         let Some(file) = self.open.get_mut(self.active) else { return };
-        let sig = snap.map(|s| (s.staged.get(&file.path).copied().flatten(), s.unstaged.get(&file.path).copied().flatten()));
+        let sig = snap.map(|s| {
+            let key = format!("{}{}", s.prefix, file.path);
+            (s.staged.get(&key).copied().flatten(), s.unstaged.get(&key).copied().flatten())
+        });
         let stale_look = matches!(&file.body, Body::Doc(d) if d.look != look);
         let first_sig = file.sig.is_none();
         let changed = !first_sig && sig.is_some() && file.sig != sig;

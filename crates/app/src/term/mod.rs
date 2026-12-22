@@ -94,6 +94,12 @@ impl TermView {
         }
     }
 
+    /// Cut off from herdr-core, or never attached: only a new view helps.
+    pub fn cut_off(&self) -> bool {
+        let s = self.session.screen.lock().unwrap();
+        s.error.is_some() || s.ended.as_deref() == Some("disconnected")
+    }
+
     pub fn focus_handle(&self) -> &FocusHandle {
         &self.focus
     }

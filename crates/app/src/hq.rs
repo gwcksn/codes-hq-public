@@ -6,6 +6,7 @@ use crate::office::images;
 use crate::{agents, omarchy, theme, watcher::StateWatcher};
 use codes_hq_backend::{BackendEvent, FakeBackend, HcBackend, SessionBackend, TerminalId, TerminalInfo};
 use codes_hq_model::office::{Avatar, Fold, Style, Theme};
+use codes_hq_model::reconcile::Found;
 use codes_hq_model::office::{MAX_AGENTS_PER_DESK, MAX_TERMINALS_PER_DESK};
 use codes_hq_model::{AgentRecord, AgentSlot, Config, Outfit, Event, Office, Paths, State, TermSlot, next, paths::new_agent_id};
 use futures::StreamExt;
@@ -154,6 +155,8 @@ pub struct Hq {
 pub enum HqEvent {
     /// This agent just started needing you, or finished.
     Alert(String),
+    /// Reconnected: panes cut off by it must attach again.
+    Resync,
 }
 
 impl EventEmitter<HqEvent> for Hq {}
@@ -926,6 +929,9 @@ impl Hq {
                     hq.conn = Connection::Ready(backend);
                     hq.reconcile(&list);
                     hq.tidy_shells(cx);
+                    if !hq.demo {
+                        hq.sweep_old_agents(cx);
+                    }
                     if hq.demo {
                         hq.seat_demo(cx);
                     }
@@ -938,6 +944,15 @@ impl Hq {
             });
         });
         task.detach();
+    }
+
+    /// Deletes what agents that are gone left behind, in the background.
+    fn sweep_old_agents(&self, cx: &mut Context<Self>) {
+        let paths = self.paths.clone();
+        let keep: Vec<String> = self.office.agent_ids().into_iter().map(String::from).collect();
+        cx.background_executor()
+            .spawn(async move { codes_hq_model::files::sweep(&paths, &keep, std::time::Duration::from_secs(60)) })
+            .detach();
     }
 
     /// `--demo`: the desks and states of `design/previews/03-small-office.png`.
@@ -985,6 +1000,7 @@ impl Hq {
                 self.forward(rx, cx, |hq, (id, rec), cx| {
                     // Moving into "needs you" or "done" is worth telling you about.
                     let before = hq.records.get(&id).map(|r| r.state);
+                    let rec = codes_hq_model::reread(hq.records.get(&id), rec);
                     let alert = before.is_some_and(|b| b != rec.state)
                         && matches!(rec.state, State::NeedsYou | State::Done)
                         && hq.terminals.contains_key(&id);
@@ -1009,6 +1025,7 @@ impl Hq {
                 BackendEvent::Resync { terminals } => {
                     hq.reconcile(&terminals);
                     hq.tidy_shells(cx);
+                    cx.emit(HqEvent::Resync);
                 }
                 BackendEvent::Disconnected => {}
             }
@@ -1018,52 +1035,18 @@ impl Hq {
 
     /// Matches running terminals to desks (ARCHITECTURE "What is saved").
     fn reconcile(&mut self, list: &[TerminalInfo]) {
-        let live: HashMap<&str, &TerminalInfo> = list
-            .iter()
-            .filter(|t| t.live)
-            // Only agents this app started carry an account; test shells
-            // in the same session (M0, `try`) are left alone.
-            .filter(|t| t.labels.contains_key("account"))
-            .filter_map(|t| Some((t.labels.get("agent")?.as_str(), t)))
-            .collect();
-        // Seats whose program ended while we were away.
-        for desk in &mut self.office.desks {
-            desk.agents.retain(|a| live.contains_key(a.id.as_str()));
-        }
+        let found: Vec<Found> = list.iter().map(|t| Found { labels: &t.labels, cwd: &t.cwd, live: t.live }).collect();
+        self.office.reconcile(&found);
         self.terminals.clear();
-        for (id, t) in &live {
-            self.terminals.insert(id.to_string(), t.id.clone());
-            if self.office.find_agent(id).is_none() {
-                // A terminal without a desk gets its desk back from its folder.
-                let d = self.office.add_desk(t.cwd.clone());
-                let account = t.labels.get("account").cloned().unwrap_or_default();
-                if self.office.desks[d].agents.len() < MAX_AGENTS_PER_DESK {
-                    self.office.desks[d].agents.push(AgentSlot { id: id.to_string(), account, avatar: None, worktree: t.labels.get("worktree").cloned() });
-                }
-            }
-            self.records.entry(id.to_string()).or_insert_with(|| AgentRecord { state: State::Idle, ..Default::default() });
-        }
-        // Terminals (D19): finished ones stay too, so you can read how it ended.
-        let shells: HashMap<&str, &TerminalInfo> =
-            list.iter().filter_map(|t| Some((t.labels.get("terminal")?.as_str(), t))).collect();
-        for desk in &mut self.office.desks {
-            desk.terminals.retain(|t| shells.contains_key(t.id.as_str()));
-        }
         self.shells.clear();
-        for (id, t) in &shells {
-            self.shells.insert(id.to_string(), Shell { terminal: t.id.clone(), exit: (!t.live).then_some(t.exit_code), claude: t.live.then(|| t.claude.as_deref().map(State::from_claude_status)).flatten() });
-            if self.office.find_terminal(id).is_none() {
-                let d = match self.office.desk_for(&t.cwd) {
-                    Some(d) => d,
-                    None => self.office.add_desk(t.cwd.clone()),
-                };
-                if self.office.desks[d].terminals.len() < MAX_TERMINALS_PER_DESK {
-                    self.office.desks[d].terminals.push(TermSlot {
-                        id: id.to_string(),
-                        command: t.labels.get("command").cloned(),
-                        worktree: t.labels.get("worktree").cloned(),
-                    });
-                }
+        for t in list {
+            if let Some(id) = t.labels.get("agent").filter(|_| t.live && t.labels.contains_key("account")) {
+                self.terminals.insert(id.clone(), t.id.clone());
+                self.records.entry(id.clone()).or_insert_with(|| AgentRecord { state: State::Idle, ..Default::default() });
+            }
+            if let Some(id) = t.labels.get("terminal") {
+                let claude = t.live.then(|| t.claude.as_deref().map(State::from_claude_status)).flatten();
+                self.shells.insert(id.clone(), Shell { terminal: t.id.clone(), exit: (!t.live).then_some(t.exit_code), claude });
             }
         }
         if self.selected.is_none() && !self.office.desks.is_empty() {
@@ -1267,14 +1250,10 @@ impl Hq {
         cx.notify();
     }
 
-    fn shown_ids(&self) -> Vec<String> {
-        self.shown()
-    }
-
     /// Agents that were on screen and no longer are have been seen: a done
     /// one becomes idle (SPEC §6), also when you only switch tabs.
     fn left(&mut self, before: Vec<String>) {
-        let now = self.shown_ids();
+        let now = self.shown();
         for id in before.into_iter().filter(|id| !now.contains(id)) {
             self.seen(&id);
         }
@@ -1347,7 +1326,7 @@ impl Hq {
             return;
         }
         // A done agent you looked at and left becomes idle (SPEC §6).
-        for id in self.shown_ids() {
+        for id in self.shown() {
             self.seen(&id);
         }
         self.selected = Some(desk);

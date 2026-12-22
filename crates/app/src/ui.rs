@@ -110,6 +110,14 @@ impl Root {
         let office_events = cx.subscribe_in(&office, window, |this, _, ev: &OfficeEvent, window, cx| this.office_event(ev, window, cx));
         let alerts = cx.subscribe_in(&hq, window, |this, _, ev: &HqEvent, window, cx| match ev {
             HqEvent::Alert(agent) => this.alert(agent, window, cx),
+            HqEvent::Resync => {
+                // A command that ended meanwhile can't attach again: keep its output.
+                let hq = this.hq.read(cx);
+                let drop = |id: &str, view: &Entity<TermView>| matches!(hq.run_of(id), None | Some(crate::hq::Run::Running)) && view.read(cx).cut_off();
+                this.terms.retain(|t| !drop(&t.0, &t.2));
+                this.kept.retain(|t| !drop(&t.0, &t.2));
+                cx.notify();
+            }
         });
         // No animation work while the window can't be seen (ARCHITECTURE.md),
         // the office is folded into the rail (D21) or a page covers it (D33):

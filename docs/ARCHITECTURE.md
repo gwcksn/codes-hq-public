@@ -104,6 +104,7 @@ herdr-core starts programs from the **login** environment, not the app's. So the
 | You viewed a done agent and moved on | idle |
 | You type in the terminal while it "needs you" | working for now; a new `PermissionRequest` sets it back |
 
+- A hook that gives up waiting for the office removes its question from the record, so Yes and No disappear.
 - Ignore events with an `agent_id`: they come from a subagent. The exception is `PermissionRequest`, which still needs you.
 - Every write carries a timestamp. An older one never replaces a newer one.
 - "Seen" and "typed" are decided by the app, so they're kept in the app's own state, not in the hook file.

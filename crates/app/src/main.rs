@@ -61,7 +61,23 @@ fn main() {
     };
     if let Err(e) = run_window(folder, demo, big, theme) {
         eprintln!("codes-hq: {e}");
+        // From the launcher there is no terminal to read it in.
+        notify::error(&e);
         std::process::exit(1);
+    }
+}
+
+/// Only one copy per office: two would save over each other. The lock is let
+/// go when the returned file is dropped, or the process ends.
+fn only_copy(paths: &Paths) -> Result<std::fs::File, String> {
+    let file = paths.state_dir.join("app.lock");
+    let err = |e: std::io::Error| format!("{}: {e}", file.display());
+    std::fs::create_dir_all(&paths.state_dir).map_err(err)?;
+    let lock = std::fs::File::create(&file).map_err(err)?;
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(std::fs::TryLockError::WouldBlock) => Err("Codes HQ is already open.".into()),
+        Err(std::fs::TryLockError::Error(e)) => Err(err(e)),
     }
 }
 
@@ -76,6 +92,8 @@ fn run_window(folder: Option<PathBuf>, demo: bool, big: bool, theme: Option<Them
     } else {
         Paths::for_app()
     };
+    // Held until the app quits. Each demo has its own folder already.
+    let _lock = if demo { None } else { Some(only_copy(&paths)?) };
     let mut config = Config::load_or_create(&paths.config_file())?;
     if demo {
         // The previews show a second account in a tie; a new config has one.

@@ -222,7 +222,15 @@ fn supervise(inner: Weak<Inner>, mut died: Receiver<()>) {
             }
             match open(&me) {
                 Ok((conn, d)) => {
-                    let terminals = conn.list(&me.labels).unwrap_or_default();
+                    // No list is not an empty list: the office would drop everyone.
+                    let terminals = loop {
+                        match conn.list(&me.labels) {
+                            Ok(t) => break Some(t),
+                            Err(_) if conn.alive.load(Ordering::Acquire) => std::thread::sleep(delay),
+                            Err(_) => break None,
+                        }
+                    };
+                    let Some(terminals) = terminals else { continue };
                     *me.conn.lock().unwrap() = Some(conn);
                     me.subs.emit(BackendEvent::Resync { terminals });
                     died = d;
@@ -342,7 +350,8 @@ impl Conn {
 
     fn list(&self, labels: &BTreeMap<String, String>) -> Result<Vec<TerminalInfo>> {
         let r = self.call("terminal.list", json!({"labels": labels, "all": true}))?;
-        Ok(r["terminals"].as_array().map(|t| t.iter().filter_map(terminal_info).collect()).unwrap_or_default())
+        let all = r["terminals"].as_array().ok_or_else(|| Error::Protocol("list gave no terminals".into()))?;
+        Ok(all.iter().filter_map(terminal_info).collect())
     }
 
     /// The reader stopped: fail calls in flight and close every stream.

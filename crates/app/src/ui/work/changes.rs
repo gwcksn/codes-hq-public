@@ -230,14 +230,12 @@ impl WorkView {
     }
 
     fn commit(&mut self, cx: &mut Context<Self>) {
-        let folder_allowed = self.allowed.clone();
         self.hq.update(cx, |hq, cx| {
             let Some((folder, _)) = hq.work_folder() else { return };
             let msg = hq.drafts.get(&folder).cloned().unwrap_or_default();
             if msg.trim().is_empty() {
                 return;
             }
-            let _ = folder_allowed;
             let f = folder.clone();
             hq.git_do(
                 "Committing…",

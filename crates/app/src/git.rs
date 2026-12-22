@@ -5,9 +5,11 @@
 use codes_hq_model::{Account, Program};
 use codes_hq_model::git::{self, Counts, FileDiff, Status};
 use std::collections::HashSet;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
 /// Paths in the desk folder that are the agents' own copies (`claude
 /// --worktree`). They never show in the lists.
@@ -33,6 +35,14 @@ fn git(folder: &Path) -> Command {
     c
 }
 
+/// `git` for a call that names files: `app/[id]` must not also match
+/// `app/i`. Not for all calls, as the repository's hooks would inherit it.
+fn git_on_paths(folder: &Path) -> Command {
+    let mut c = git(folder);
+    c.env("GIT_LITERAL_PATHSPECS", "1");
+    c
+}
+
 /// Runs git and returns what it printed. A failure is git's last line of
 /// complaint, short enough for the notice bar.
 fn run(cmd: &mut Command) -> Result<Vec<u8>, String> {
@@ -51,6 +61,16 @@ fn complaint(stderr: &[u8]) -> String {
 /// app, like Claude's.
 pub fn add_worktree(folder: &Path, dir: &Path, name: &str) -> Result<(), String> {
     run(git(folder).args(["worktree", "add", "-b", name]).arg(dir)).map(|_| ())
+}
+
+/// The repository's top folder, which git's status and diff paths start
+/// from, and `folder`'s path below it (`pkg/`, or "" at the top).
+fn top(folder: &Path) -> Result<(PathBuf, String), String> {
+    let out = run(git(folder).args(["rev-parse", "--show-cdup", "--show-prefix"]))?;
+    let out = String::from_utf8_lossy(&out);
+    let mut lines = out.lines();
+    let cdup = lines.next().unwrap_or("");
+    Ok((folder.join(cdup), lines.next().unwrap_or("").to_string()))
 }
 
 /// A commit that isn't pushed yet, as Changes lists it.
@@ -79,15 +99,20 @@ pub struct Snapshot {
     /// What they're measured against ("origin/main"); `None` when the branch
     /// was never pushed, or its remote branch is gone.
     pub pushes_to: Option<String>,
+    /// The folder's path inside the repository; the paths above start at its top.
+    pub prefix: String,
 }
 
 /// The folder's status and the `+a −d` of every file. Doesn't take git's
 /// lock, so it never gets in an agent's way.
 pub fn snapshot(folder: &Path, hide_worktrees: bool) -> Result<Snapshot, String> {
+    let (top, prefix) = top(folder)?;
+    let folder = top.as_path();
     let out = run(git(folder).env("GIT_OPTIONAL_LOCKS", "0").args(["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"]))?;
     let mut status = git::parse_status(&out);
     if hide_worktrees {
-        status = status.without(WORKTREES);
+        // Claude makes its copies at the top, the office in the desk folder.
+        status = status.without(WORKTREES).without(&format!("{prefix}{WORKTREES}"));
     }
     let numstat = |cached: bool| -> Counts {
         let mut c = git(folder);
@@ -111,7 +136,7 @@ pub fn snapshot(folder: &Path, hide_worktrees: bool) -> Result<Snapshot, String>
     };
     let (unpushed, unpushed_count, tracked) = if status.branch.is_some() { unpushed(folder) } else { Default::default() };
     let pushes_to = status.upstream.clone().filter(|_| tracked);
-    Ok(Snapshot { status, staged, unstaged, secrets, unpushed, unpushed_count, pushes_to })
+    Ok(Snapshot { status, staged, unstaged, secrets, unpushed, unpushed_count, pushes_to, prefix })
 }
 
 /// The commits of the open branch its remote doesn't have, as far as git
@@ -160,7 +185,9 @@ fn count_lines(path: &Path) -> Option<u32> {
 
 /// One file's diff: staged, changed, or all new when git doesn't track it.
 pub fn file_diff(folder: &Path, path: &str, staged: bool, untracked: bool) -> Result<FileDiff, String> {
-    let mut c = git(folder);
+    let (top, _) = top(folder)?;
+    let folder = top.as_path();
+    let mut c = git_on_paths(folder);
     c.env("GIT_OPTIONAL_LOCKS", "0").args(["diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"]);
     let out = if untracked {
         // Exits 1 when the files differ, which they always do here.
@@ -180,7 +207,7 @@ pub fn file_diff(folder: &Path, path: &str, staged: bool, untracked: bool) -> Re
 /// The gutter bars of a file in the Files view: what changed since the
 /// last commit, staged or not. Empty for a repository with no commit yet.
 pub fn file_marks(folder: &Path, path: &str) -> std::collections::HashMap<u32, git::Mark> {
-    let out = run(git(folder).env("GIT_OPTIONAL_LOCKS", "0").args(["diff", "-U0", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "HEAD", "--", path]));
+    let out = run(git_on_paths(folder).env("GIT_OPTIONAL_LOCKS", "0").args(["diff", "-U0", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "HEAD", "--", path]));
     out.map(|o| git::marks(&git::parse_diff(&String::from_utf8_lossy(&o)))).unwrap_or_default()
 }
 
@@ -189,7 +216,7 @@ pub fn stage(folder: &Path, paths: &[String]) -> Result<(), String> {
     if paths.is_empty() {
         return Ok(());
     }
-    run(git(folder).args(["add", "-A", "--"]).args(paths)).map(drop)
+    run(git_on_paths(&top(folder)?.0).args(["add", "-A", "--"]).args(paths)).map(drop)
 }
 
 /// Takes these paths out of the next commit; the files keep their changes.
@@ -197,10 +224,11 @@ pub fn unstage(folder: &Path, paths: &[String]) -> Result<(), String> {
     if paths.is_empty() {
         return Ok(());
     }
-    match run(git(folder).args(["restore", "--staged", "--"]).args(paths)) {
+    let folder = &top(folder)?.0;
+    match run(git_on_paths(folder).args(["restore", "--staged", "--"]).args(paths)) {
         Ok(_) => Ok(()),
         // A repository with no commit yet has nothing to restore from.
-        Err(_) => run(git(folder).args(["rm", "--cached", "-r", "-q", "--"]).args(paths)).map(drop),
+        Err(_) => run(git_on_paths(folder).args(["rm", "--cached", "-r", "-q", "--"]).args(paths)).map(drop),
     }
 }
 
@@ -280,7 +308,7 @@ pub fn generate_message(folder: &Path, account: &Account) -> Result<String, Stri
     let mut child = c.spawn().map_err(|e| format!("Can't start {}: {e}", account.command.join(" ")))?;
     let mut stdin = child.stdin.take().expect("piped");
     let writer = std::thread::spawn(move || stdin.write_all(patch.as_bytes()));
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let out = wait_at_most(child, MESSAGE_TIMEOUT)?;
     let _ = writer.join();
     if !out.status.success() {
         let why = complaint(&out.stderr);
@@ -288,6 +316,39 @@ pub fn generate_message(folder: &Path, account: &Account) -> Result<String, Stri
     }
     let msg = clean_message(&String::from_utf8_lossy(&out.stdout));
     if msg.is_empty() { Err("The account wrote no message".into()) } else { Ok(msg) }
+}
+
+const MESSAGE_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// `wait_with_output` with a limit: the program is killed when it's up.
+fn wait_at_most(mut child: Child, limit: Duration) -> Result<Output, String> {
+    // Read on threads, so a full pipe never stops the program. A channel, not
+    // a join: something it started may hold the pipe open after it's gone.
+    fn drain(mut pipe: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = pipe.read_to_end(&mut buf);
+            let _ = tx.send(buf);
+        });
+        rx
+    }
+    let stdout = drain(child.stdout.take().expect("piped"));
+    let stderr = drain(child.stderr.take().expect("piped"));
+    let end = Instant::now() + limit;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break status;
+        }
+        if Instant::now() >= end {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("No message after {} s, so it was stopped", limit.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let read = |rx: Receiver<Vec<u8>>| rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
+    Ok(Output { status, stdout: read(stdout), stderr: read(stderr) })
 }
 
 /// Takes off fences and quotes a model sometimes adds anyway, and what
@@ -460,6 +521,32 @@ mod tests {
         // The same name again is git's error, said plainly.
         assert!(add_worktree(&work, &dir, "work-a7f3c2").is_err());
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_desk_in_a_subfolder_stages_exactly_the_file() {
+        let (work, base) = repo("sub");
+        let desk = work.join("pkg");
+        for dir in ["app/[id]", "app/i"] {
+            std::fs::create_dir_all(desk.join(dir)).unwrap();
+            std::fs::write(desk.join(dir).join("p"), "one\n").unwrap();
+        }
+        let s = snapshot(&desk, true).unwrap();
+        assert_eq!(s.prefix, "pkg/");
+        assert_eq!(s.unstaged["pkg/app/[id]/p"], Some((1, 0)));
+        assert_eq!(file_diff(&desk, "pkg/app/[id]/p", false, true).unwrap().hunks.len(), 1);
+        stage(&desk, &["pkg/app/[id]/p".into()]).unwrap();
+        let staged: Vec<String> = snapshot(&desk, true).unwrap().status.staged().map(|e| e.path.clone()).collect();
+        assert_eq!(staged, ["pkg/app/[id]/p"]);
+        unstage(&desk, &staged).unwrap();
+        assert_eq!(snapshot(&desk, true).unwrap().status.staged().count(), 0);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_program_that_hangs_is_stopped() {
+        let child = Command::new("sleep").arg("30").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        assert!(wait_at_most(child, Duration::from_millis(100)).is_err());
     }
 
     #[test]

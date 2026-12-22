@@ -57,10 +57,7 @@ fn run() -> Option<()> {
     let dir = paths.agents_dir();
     std::fs::create_dir_all(&dir).ok()?;
     {
-        // Hooks of one agent can run at the same time (parallel tools). The
-        // lock makes read → next → write one step, so no update is lost.
-        let lock = std::fs::File::create(dir.join(format!("{id}.lock"))).ok()?;
-        lock.lock().ok()?;
+        let _lock = lock(&paths, &id)?;
         let before = files::read_agent(&paths, &id).unwrap_or_default();
         let after = next(&before, &Event::Hook(event));
         if after != before {
@@ -89,5 +86,44 @@ fn wait_for_answer(paths: &Paths, id: &str, key: &str) -> Option<()> {
         }
         std::thread::sleep(POLL);
     }
+    withdraw(paths, id, key)
+}
+
+/// Nobody reads an answer any more, so the office must stop offering one.
+fn withdraw(paths: &Paths, id: &str, key: &str) -> Option<()> {
+    let lock = lock(paths, id)?;
+    let mut rec = files::read_agent(paths, id)?;
+    if rec.ask.as_ref().is_some_and(|a| a.key == key) {
+        rec.ask = None;
+        files::write_agent(paths, id, &rec).ok()?;
+    }
+    drop(lock);
     None
+}
+
+/// Hooks of one agent can run at the same time (parallel tools). The lock
+/// makes read → next → write one step, so no update is lost.
+fn lock(paths: &Paths, id: &str) -> Option<std::fs::File> {
+    let lock = std::fs::File::create(paths.agents_dir().join(format!("{id}.lock"))).ok()?;
+    lock.lock().ok()?;
+    Some(lock)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use codes_hq_model::{AgentRecord, Ask};
+
+    #[test]
+    fn a_question_given_up_on_is_withdrawn() {
+        let root = std::env::temp_dir().join(format!("codes-hq-hook-{}", std::process::id()));
+        let paths = Paths::under(&root);
+        let rec = AgentRecord { ask: Some(Ask { key: "1-2".into(), ..Default::default() }), ..Default::default() };
+        files::write_agent(&paths, "a1", &rec).unwrap();
+        withdraw(&paths, "a1", "other");
+        assert!(files::read_agent(&paths, "a1").unwrap().ask.is_some(), "a newer question stays");
+        withdraw(&paths, "a1", "1-2");
+        assert!(files::read_agent(&paths, "a1").unwrap().ask.is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
