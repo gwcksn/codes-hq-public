@@ -62,9 +62,21 @@ impl WorkView {
         });
     }
 
-    fn counts(snap: &Snapshot, p: &Picked) -> Option<(u32, u32)> {
-        let c = if p.staged { &snap.staged } else { &snap.unstaged };
-        c.get(&p.path).copied().flatten()
+    /// The staged files whose secrets warning isn't answered yet.
+    fn blocking(&self, folder: &std::path::Path, snap: &Snapshot) -> Vec<String> {
+        snap.secrets.iter().filter(|s| !self.allowed.contains(&(folder.to_path_buf(), (*s).clone()))).cloned().collect()
+    }
+
+    /// Whether the open folder can be committed now, for the button and
+    /// Ctrl+Enter alike.
+    fn can_commit(&self, cx: &Context<Self>) -> bool {
+        let hq = self.hq.read(cx);
+        let Some((folder, _)) = hq.work_folder() else { return false };
+        let Some(snap) = hq.snaps.get(&folder) else { return false };
+        !hq.git_busy.contains_key(&folder)
+            && snap.status.staged().next().is_some()
+            && hq.drafts.get(&folder).is_some_and(|d| !d.trim().is_empty())
+            && self.blocking(&folder, snap).is_empty()
     }
 
     /// Reads the picked file's diff in the background when it changed.
@@ -73,9 +85,9 @@ impl WorkView {
             self.diff = None;
             return;
         };
-        let counts = Self::counts(snap, &p);
+        let version = snap.version(&p.path);
         let look = theme::look();
-        let fresh = self.diff.as_ref().is_some_and(|(dp, dc, doc)| *dp == p && *dc == counts && doc.look == look);
+        let fresh = self.diff.as_ref().is_some_and(|(dp, dv, doc)| *dp == p && *dv == version && doc.look == look);
         if fresh || self.diff_loading.as_ref() == Some(&p) {
             return;
         }
@@ -92,7 +104,7 @@ impl WorkView {
                 }
                 if me.picked.as_ref() == Some(&p) {
                     match doc {
-                        Ok(doc) => me.diff = Some((p, counts, Arc::new(doc))),
+                        Ok(doc) => me.diff = Some((p, version, Arc::new(doc))),
                         Err(e) => me.hq.update(cx, |hq, _| hq.notice = Some(e)),
                     }
                 }
@@ -110,9 +122,10 @@ impl WorkView {
         let staged = snap.status.staged().count();
         let branch = snap.status.branch.clone().unwrap_or_else(|| "a detached HEAD".into());
         let focused = self.msg_focus.is_focused(window);
-        let blocking: Vec<String> =
-            snap.secrets.iter().filter(|s| !self.allowed.contains(&(folder.to_path_buf(), (*s).clone()))).cloned().collect();
-        let can_commit = busy.is_none() && staged > 0 && !draft.trim().is_empty() && blocking.is_empty();
+        let blocking = self.blocking(folder, snap);
+        let can_commit = self.can_commit(cx);
+        // It sends the staged diff to the account's AI, secrets and all.
+        let can_generate = busy.is_none() && staged > 0 && blocking.is_empty();
         let ahead = snap.unpushed_count;
         let can_push = busy.is_none() && (ahead > 0 || (snap.status.upstream.is_none() && snap.status.branch.is_some()));
 
@@ -122,8 +135,8 @@ impl WorkView {
             .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("Commit to {branch}")))
             .child(div().flex_1())
             .child(
-                button("generate", if busy == Some("Writing…") { "Writing…" } else { "Generate message" }, busy.is_none() && staged > 0)
-                    .when(busy.is_none() && staged > 0, |b| b.on_click(cx.listener(|me, _, _, cx| me.hq.update(cx, |hq, cx| hq.generate_message(cx))))),
+                button("generate", if busy == Some("Writing…") { "Writing…" } else { "Generate message" }, can_generate)
+                    .when(can_generate, |b| b.on_click(cx.listener(|me, _, _, cx| me.hq.update(cx, |hq, cx| hq.generate_message(cx))))),
             );
 
         // The message: typed here, Enter for a new line, Ctrl+Enter commits.
@@ -230,12 +243,12 @@ impl WorkView {
     }
 
     fn commit(&mut self, cx: &mut Context<Self>) {
+        if !self.can_commit(cx) {
+            return;
+        }
         self.hq.update(cx, |hq, cx| {
             let Some((folder, _)) = hq.work_folder() else { return };
             let msg = hq.drafts.get(&folder).cloned().unwrap_or_default();
-            if msg.trim().is_empty() {
-                return;
-            }
             let f = folder.clone();
             hq.git_do(
                 "Committing…",
@@ -313,7 +326,7 @@ impl WorkView {
                 .child(div().flex_1())
         };
         if !staged.is_empty() {
-            let paths: Vec<String> = staged.iter().flat_map(|e| std::iter::once(e.path.clone()).chain(e.orig.clone())).collect();
+            let paths: Vec<String> = staged.iter().flat_map(|e| e.paths(true)).collect();
             col = col.child(heading("Staged", staged.len()).when(!busy, |h| {
                 h.child(link("unstage-all", "Unstage all").on_click(cx.listener(move |me, _, _, cx| {
                     let paths = paths.clone();
@@ -325,7 +338,7 @@ impl WorkView {
             }
         }
         if !changed.is_empty() {
-            let paths: Vec<String> = changed.iter().map(|e| e.path.clone()).collect();
+            let paths: Vec<String> = changed.iter().flat_map(|e| e.paths(false)).collect();
             col = col.child(heading("Changes", changed.len()).when(!busy, |h| {
                 h.child(link("stage-all", "Stage all").on_click(cx.listener(move |me, _, _, cx| {
                     let paths = paths.clone();
@@ -379,12 +392,13 @@ impl WorkView {
         let p = theme::pal();
         let c = &p.code;
         let kind = if staged { e.staged } else { e.unstaged }.unwrap_or(Kind::Modified);
-        let counts = if staged { &snap.staged } else { &snap.unstaged }.get(&e.path).copied().flatten();
+        // `None` when not counted, `Some(None)` for a binary file.
+        let counted = if staged { &snap.staged } else { &snap.unstaged }.get(&e.path).copied();
+        let counts = counted.flatten();
         let pick = Picked { folder: folder.to_path_buf(), path: e.path.clone(), staged, untracked: kind == Kind::Untracked };
         let on = self.picked.as_ref() == Some(&pick);
         let (name, dir) = split_path(&e.path);
-        let path = e.path.clone();
-        let orig = e.orig.clone();
+        let paths = e.paths(staged);
         let toggle = div()
             .id((id.0, id.1 + 100_000))
             .w(px(20.))
@@ -399,8 +413,7 @@ impl WorkView {
             .when(!busy, |d| {
                 d.on_click(cx.listener(move |me, _, _, cx| {
                     cx.stop_propagation();
-                    let mut paths = vec![path.clone()];
-                    paths.extend(orig.clone());
+                    let paths = paths.clone();
                     me.hq.update(cx, |hq, cx| {
                         if staged {
                             hq.git_do("Unstaging…", move |dir| crate::git::unstage(dir, &paths), |_, _, _| {}, cx)
@@ -448,7 +461,7 @@ impl WorkView {
                         d.when(a > 0, |d| d.child(div().text_color(rgb(c.add)).child(format!("+{a}"))))
                             .when(r > 0, |d| d.child(div().text_color(rgb(c.del)).child(format!("−{r}"))))
                     })
-                    .when(counts.is_none() && kind != Kind::Deleted, |d| d.child(div().text_color(rgb(p.term_muted)).child("bin"))),
+                    .when(counted == Some(None) && kind != Kind::Deleted, |d| d.child(div().text_color(rgb(p.term_muted)).child("bin"))),
             )
             .child(
                 div()
@@ -483,7 +496,8 @@ impl WorkView {
         let body: AnyElement = match &self.diff {
             Some((dp, _, doc)) if dp == picked => {
                 if doc.rows.is_empty() {
-                    let binary = Self::counts(snap, picked).is_none();
+                    let counts = if picked.staged { &snap.staged } else { &snap.unstaged };
+                    let binary = counts.get(&picked.path) == Some(&None);
                     empty(if binary { "Binary file" } else { "No changes to show" }, "").into_any_element()
                 } else {
                     lines::view("diff", doc.clone(), &self.diff_scroll).into_any_element()

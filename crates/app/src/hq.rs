@@ -3,7 +3,7 @@
 
 use crate::assets::{ImageKey, Loaded};
 use crate::office::images;
-use crate::{agents, omarchy, theme, watcher::StateWatcher};
+use crate::{agents, omarchy, saver::Saver, theme, watcher::StateWatcher};
 use codes_hq_backend::{BackendEvent, FakeBackend, HcBackend, SessionBackend, TerminalId, TerminalInfo};
 use codes_hq_model::office::{Avatar, Fold, Style, Theme};
 use codes_hq_model::reconcile::Found;
@@ -140,12 +140,15 @@ pub struct Hq {
     /// Folders whose agent is being started (by folder: desk numbers
     /// shift when a desk is removed).
     pub starting: Vec<PathBuf>,
+    /// Terminals whose command is being run again.
+    restarting: HashSet<String>,
     /// Desk folders that are gone from disk (SPEC §13), checked off the UI thread.
     pub missing: HashSet<PathBuf>,
     /// A short message for the user (failed start, …).
     pub notice: Option<String>,
     /// Omarchy's light/dark mode, for the Auto theme (D20).
     omarchy: theme::Look,
+    saver: Saver,
     _omarchy: Option<omarchy::ModeWatcher>,
     _watcher: Option<StateWatcher>,
     _tasks: Vec<Task<()>>,
@@ -561,6 +564,29 @@ impl Hq {
             Some(path) => Some(office.add_desk(path)),
             None => (!office.desks.is_empty()).then_some(0),
         };
+        let (failed, mut failures) = async_mpsc::unbounded();
+        let saver = Saver::start(paths.office_file(), move |e| {
+            let _ = failed.unbounded_send(e);
+        });
+        let last = saver.clone();
+        // On the app, not this entity: the window may have dropped it by then.
+        (**cx)
+            .on_app_quit(move |_| {
+                last.flush();
+                async {}
+            })
+            .detach();
+        let told = cx.spawn(async move |this, cx| {
+            while let Some(e) = failures.next().await {
+                let alive = this.update(cx, |hq, cx| {
+                    hq.notice = Some(format!("Could not save the office: {e}"));
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        });
         let mut hq = Self {
             paths,
             config,
@@ -585,12 +611,14 @@ impl Hq {
             window_shown: true,
             drafts: HashMap::new(),
             starting: Vec::new(),
+            restarting: HashSet::new(),
             missing: HashSet::new(),
             notice: None,
             omarchy: theme::Look::Night,
+            saver,
             _omarchy: None,
             _watcher: None,
-            _tasks: Vec::new(),
+            _tasks: vec![told],
         };
         hq.floor = hq.selected.map_or(0, |d| hq.floor_of(d));
         hq.watch_omarchy(cx);
@@ -655,16 +683,22 @@ impl Hq {
     }
 
     /// Finds out in the background whether a folder is a git repository.
+    /// Only a yes is kept for good: `git init` can come later.
     pub fn check_git(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
-        if self.git.contains_key(&folder) {
+        if self.git.get(&folder) == Some(&true) {
             return;
         }
         let f = folder.clone();
         cx.spawn(async move |this, cx| {
             let is_git = cx.background_executor().spawn(async move { agents::is_git_repo(&f) }).await;
             let _ = this.update(cx, |hq, cx| {
-                hq.git.insert(folder, is_git);
-                cx.notify();
+                let before = hq.git.insert(folder, is_git);
+                if before == Some(false) && is_git {
+                    hq.refresh_git(cx);
+                }
+                if before != Some(is_git) {
+                    cx.notify();
+                }
             });
         })
         .detach();
@@ -893,10 +927,9 @@ impl Hq {
         cx.notify();
     }
 
+    /// Saves the office in the background; a failure goes to the notice bar.
     pub fn save(&self) {
-        if let Err(e) = self.office.save(&self.paths.office_file()) {
-            log::error!("saving office: {e}");
-        }
+        self.saver.save(&self.office);
     }
 
     pub fn backend(&self) -> Option<Arc<dyn SessionBackend>> {
@@ -1527,19 +1560,35 @@ impl Hq {
         let slot = desk.terminals[t].clone();
         let folder = slot.worktree.as_deref().map_or(desk.path.clone(), |w| agents::worktree_dir(&desk.path, w));
         let spec = agents::terminal_spec(&folder, &id, slot.command.as_deref(), slot.worktree.as_deref());
+        // A second click while it starts would run it twice.
+        if !self.restarting.insert(id.clone()) {
+            return;
+        }
         let old = self.shells.get(&id).map(|s| s.terminal.clone());
+        let again = backend.clone();
         let task = cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
                     if let Some(old) = old {
-                        let _ = backend.end(&old);
+                        let _ = again.end(&old);
                     }
-                    backend.start(spec)
+                    again.start(spec)
                 })
                 .await;
             let _ = this.update(cx, |hq, cx| {
+                hq.restarting.remove(&id);
                 match result {
+                    // Its tab was closed meanwhile: nothing would show it.
+                    Ok(terminal) if hq.office.find_terminal(&id).is_none() => {
+                        cx.background_executor()
+                            .spawn(async move {
+                                if let Err(e) = backend.end(&terminal) {
+                                    log::error!("ending {terminal}: {e}");
+                                }
+                            })
+                            .detach();
+                    }
                     Ok(terminal) => {
                         hq.shells.insert(id, Shell { terminal, exit: None, claude: None });
                     }

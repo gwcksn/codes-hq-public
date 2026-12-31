@@ -49,6 +49,18 @@ pub struct Entry {
     pub orig: Option<String>,
     pub staged: Option<Kind>,
     pub unstaged: Option<Kind>,
+    /// git's hashes of what is committed and staged, so an edit that keeps
+    /// the same number of lines is still seen. Empty for untracked files.
+    pub hashes: String,
+}
+
+impl Entry {
+    /// The paths to hand git for one side: a rename on that side has two.
+    pub fn paths(&self, staged: bool) -> Vec<String> {
+        let kind = if staged { self.staged } else { self.unstaged };
+        let orig = self.orig.clone().filter(|_| kind == Some(Kind::Renamed));
+        std::iter::once(self.path.clone()).chain(orig).collect()
+    }
 }
 
 /// `git status --porcelain=v2 -z --branch`, read.
@@ -132,10 +144,13 @@ pub fn parse_status(out: &[u8]) -> Status {
                 };
                 // A rename's old name is the next NUL-separated field.
                 let orig = if kind == Some(b'2') { fields.next() } else { None };
-                st.entries.push(Entry { path: (*path).into(), orig, staged, unstaged });
+                // The last two (three in a conflict) fields before the path
+                // and the rename score.
+                let hashes = parts[if kind == Some(b'u') { 7..10 } else { 6..8 }].join(" ");
+                st.entries.push(Entry { path: (*path).into(), orig, staged, unstaged, hashes });
             }
             Some(b'?') => {
-                st.entries.push(Entry { path: rec[2..].into(), orig: None, staged: None, unstaged: Some(Kind::Untracked) });
+                st.entries.push(Entry { path: rec[2..].into(), orig: None, staged: None, unstaged: Some(Kind::Untracked), hashes: String::new() });
             }
             _ => {}
         }
@@ -258,6 +273,42 @@ pub fn parse_diff(text: &str) -> FileDiff {
     diff
 }
 
+/// A file name as git prints it in a diff: with a tab after it when it has
+/// spaces, and in quotes with C escapes when it has odd characters.
+fn unquote(name: &str) -> String {
+    let name = name.trim_end_matches('\t');
+    let Some(inner) = name.strip_prefix('"').and_then(|n| n.strip_suffix('"')) else { return name.to_string() };
+    let mut out: Vec<u8> = vec![];
+    let mut bytes = inner.bytes().peekable();
+    while let Some(b) = bytes.next() {
+        if b != b'\\' {
+            out.push(b);
+            continue;
+        }
+        match bytes.next() {
+            Some(d @ b'0'..=b'7') => {
+                let mut n = u32::from(d - b'0');
+                for _ in 0..2 {
+                    if let Some(d) = bytes.next_if(|d| (b'0'..=b'7').contains(d)) {
+                        n = n * 8 + u32::from(d - b'0');
+                    }
+                }
+                out.push(n as u8);
+            }
+            Some(b'a') => out.push(7),
+            Some(b'b') => out.push(8),
+            Some(b't') => out.push(b'\t'),
+            Some(b'n') => out.push(b'\n'),
+            Some(b'v') => out.push(11),
+            Some(b'f') => out.push(12),
+            Some(b'r') => out.push(b'\r'),
+            Some(c) => out.push(c),
+            None => {}
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Splits a diff of many files into each file's path and diff.
 pub fn split_patch(text: &str) -> Vec<(String, FileDiff)> {
     let mut out = vec![];
@@ -272,12 +323,17 @@ pub fn split_patch(text: &str) -> Vec<(String, FileDiff)> {
         }
     }
     for chunk in chunks {
-        let path_of = |prefix: &str| {
-            chunk.lines().find_map(|l| l.strip_prefix(prefix)).map(|p| p.trim_matches('"').to_string()).filter(|p| p != "/dev/null")
+        let path_of = |line: &str, side: &str| {
+            let name = chunk.lines().take_while(|l| !l.starts_with("@@ ")).find_map(|l| l.strip_prefix(line))?;
+            unquote(name).strip_prefix(side).map(String::from)
         };
-        let path = path_of("+++ b/").or_else(|| path_of("--- a/")).or_else(|| {
+        let path = path_of("+++ ", "b/").or_else(|| path_of("--- ", "a/")).or_else(|| {
             // A binary file has no ---/+++ lines: take it from the header.
-            chunk.lines().next()?.rsplit_once(" b/").map(|(_, p)| p.to_string())
+            let header = chunk.lines().next()?;
+            match header.rsplit_once(" \"b/") {
+                Some((_, p)) => Some(unquote(&format!("\"{p}"))),
+                None => header.rsplit_once(" b/").map(|(_, p)| p.to_string()),
+            }
         });
         if let Some(path) = path {
             out.push((path, parse_diff(&chunk)));
@@ -430,6 +486,7 @@ u UU N... 100644 100644 100644 100644 a b c merge.rs\0\
         assert_eq!(st.entries[3].staged, Some(Kind::Renamed));
         assert_eq!(st.entries[3].orig.as_deref(), Some("old name.rs"));
         assert_eq!(st.entries[4].unstaged, Some(Kind::Conflict));
+        assert_eq!([0, 3, 4, 5].map(|i| st.entries[i].hashes.as_str()), ["aaa bbb", "aaa bbb", "a b c", ""]);
         assert_eq!(st.entries[5].unstaged, Some(Kind::Untracked));
         assert_eq!(st.staged().count(), 3);
         assert_eq!(st.unstaged().count(), 5);
@@ -505,6 +562,15 @@ index 1..2 100644
         let names: Vec<&str> = files.iter().map(|f| f.0.as_str()).collect();
         assert_eq!(names, ["f.ts", ".env", "gone.rs"]);
         assert_eq!(files[1].1.hunks[0].lines[0].text, "KEY=1");
+    }
+
+    #[test]
+    fn a_patch_with_odd_names() {
+        let text = "diff --git a/my notes b/my notes\n--- a/my notes\t\n+++ b/my notes\t\n@@ -1 +1 @@\n-a\n+b\n\
+diff --git \"a/q\\\"\\303\\251\" \"b/q\\\"\\303\\251\"\n--- /dev/null\n+++ \"b/q\\\"\\303\\251\"\n@@ -0,0 +1 @@\n+b\n\
+diff --git \"a/k\\t.p12\" \"b/k\\t.p12\"\nBinary files /dev/null and \"b/k\\t.p12\" differ\n";
+        let names: Vec<String> = split_patch(text).into_iter().map(|f| f.0).collect();
+        assert_eq!(names, ["my notes", "q\"\u{e9}", "k\t.p12"]);
     }
 
     #[test]

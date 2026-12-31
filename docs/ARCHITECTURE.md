@@ -93,7 +93,7 @@ herdr-core starts programs from the **login** environment, not the app's. So the
 |---|---|
 | `SessionStart` | idle, unless already working (it also fires after a compaction) |
 | `UserPromptSubmit` | working; keep the first line of the prompt as the task |
-| `PostToolUse`, `PostToolUseFailure` | working, if it was "needs you" |
+| `PostToolUse`, `PostToolUseFailure` | working, if it was "needs you" and this is the tool it asked about (or the event names no tool). Tools can run side by side |
 | `PermissionRequest` | needs you; keep the tool name and command for the waiting bar |
 | `Notification`: `permission_prompt`, `agent_needs_input`, `elicitation_dialog` | needs you |
 | `Notification`: `idle_prompt` | idle, only if it was working. This cleans up after you interrupt Claude, when no `Stop` arrives |
@@ -104,8 +104,9 @@ herdr-core starts programs from the **login** environment, not the app's. So the
 | You viewed a done agent and moved on | idle |
 | You type in the terminal while it "needs you" | working for now; a new `PermissionRequest` sets it back |
 
-- A hook that gives up waiting for the office removes its question from the record, so Yes and No disappear.
-- Ignore events with an `agent_id`: they come from a subagent. The exception is `PermissionRequest`, which still needs you.
+- A hook that gives up waiting for the office removes its question from the record, so Yes and No disappear. One that passes on the office's answer sets the record to working: after a "no" no tool event would.
+- The record keeps which question it waits on (`asking`: time, tool and what it touches). No hook reports a "no" typed in the terminal, so the app remembers the question it saw answered and doesn't show it again (`reread`).
+- Ignore events with an `agent_id`: they come from a subagent. The exceptions are `PermissionRequest`, which still needs you, and the `PostToolUse` of the tool it asked about.
 - Every write carries a timestamp. An older one never replaces a newer one.
 - "Seen" and "typed" are decided by the app, so they're kept in the app's own state, not in the hook file.
 
@@ -146,7 +147,7 @@ Started by `agents::terminal_spec`: `[$SHELL]` for a shell, `[$SHELL, "-lc", com
 
 ## Changes and Files (E1, E2)
 
-Git runs as the `git` program (`app::git`), always off the UI thread, with `GIT_TERMINAL_PROMPT=0` so it never waits for a password. Its output is read by pure functions in `model::git` (status, numstat, diffs, the secret check), which are where the tests are. The app never passes `--no-verify` and never deletes a worktree. The status of the open desk's folder is read when Changes or Files opens, after each action, when an agent there finishes, and every 3 s while the desk's tabs are on screen and the window is shown. **Generate message** runs the account's own command through the login shell (`$SHELL -lc`) with `-p` and the staged diff on stdin, so it uses that account's login and never touches its config folder. Coloured code is D29: syntect + two-face, highlighted in the background and kept per file and look.
+Git runs as the `git` program (`app::git`), always off the UI thread, with `GIT_TERMINAL_PROMPT=0` so it never waits for a password. Its output is read by pure functions in `model::git` (status, numstat, diffs, the secret check), which are where the tests are. The app never passes `--no-verify` and never deletes a worktree. The status of the open desk's folder is read when Changes or Files opens, after each action, when an agent there finishes, and every 3 s while the desk's tabs are on screen and the window is shown. An open diff or file is read again when git's hashes, or the file's time or size, change. Lines are counted for the first 500 untracked files only. **Generate message** runs the account's own command through the login shell (`$SHELL -lc`) with `-p` and the staged diff on stdin, so it uses that account's login and never touches its config folder. Coloured code is D29: syntect + two-face, highlighted in the background and kept per file and look.
 
 ## Accounts
 
@@ -188,7 +189,7 @@ size = 12
 | `~/.local/state/codes-hq/hooks.json` | Generated |
 | `~/.local/state/codes-hq/opencode-plugin/` | Generated: our OpenCode plugin (E6) |
 
-At startup: load `office.json`, call `list()` for terminals with our label, match them to desks by agent id, then read the state files. A terminal without a desk gets its desk back from its folder.
+At startup: load `office.json`, call `list()` for terminals with our label, match them to desks by agent id, then read the state files. A terminal without a desk gets its desk back from its folder (an agent in its own copy goes to the desk that holds the copy). `office.json` is written by its own thread (`app::saver`), in order; quitting waits for the last save.
 
 ## Speed targets
 

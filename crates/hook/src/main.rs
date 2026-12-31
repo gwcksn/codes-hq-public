@@ -9,7 +9,7 @@
 //! soon as the question is gone (answered in the terminal, a newer one, the
 //! agent ended) or after [`WAIT`]. Claude's own prompt works all along.
 
-use codes_hq_model::{Event, HookEvent, HookKind, Paths, files, next, paths::valid_agent_id};
+use codes_hq_model::{Event, HookEvent, HookKind, Paths, State, files, next, paths::valid_agent_id};
 use std::io::{Read, Write};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -77,7 +77,9 @@ fn wait_for_answer(paths: &Paths, id: &str, key: &str) -> Option<()> {
             files::remove_answer(paths, id);
             let mut out = std::io::stdout().lock();
             out.write_all(answer.hook_output().as_bytes()).ok()?;
-            return out.flush().ok();
+            out.flush().ok()?;
+            // Answered. After a "no" no tool event would ever say so.
+            return settle(paths, id, key, State::Working);
         }
         // Answered in the terminal, replaced by a newer question, or ended.
         let rec = files::read_agent(paths, id)?;
@@ -86,15 +88,21 @@ fn wait_for_answer(paths: &Paths, id: &str, key: &str) -> Option<()> {
         }
         std::thread::sleep(POLL);
     }
-    withdraw(paths, id, key)
+    // Nobody reads an answer any more, so the office must stop offering one.
+    settle(paths, id, key, State::NeedsYou)
 }
 
-/// Nobody reads an answer any more, so the office must stop offering one.
-fn withdraw(paths: &Paths, id: &str, key: &str) -> Option<()> {
+/// Takes question `key` out of the record, unless a newer one replaced it.
+/// The agent is then working (answered) or still needs you (given up on).
+fn settle(paths: &Paths, id: &str, key: &str, state: State) -> Option<()> {
     let lock = lock(paths, id)?;
     let mut rec = files::read_agent(paths, id)?;
     if rec.ask.as_ref().is_some_and(|a| a.key == key) {
         rec.ask = None;
+        rec.state = state;
+        if state != State::NeedsYou {
+            (rec.waiting, rec.asking) = (None, None);
+        }
         files::write_agent(paths, id, &rec).ok()?;
     }
     drop(lock);
@@ -118,12 +126,18 @@ mod tests {
     fn a_question_given_up_on_is_withdrawn() {
         let root = std::env::temp_dir().join(format!("codes-hq-hook-{}", std::process::id()));
         let paths = Paths::under(&root);
-        let rec = AgentRecord { ask: Some(Ask { key: "1-2".into(), ..Default::default() }), ..Default::default() };
+        let rec = AgentRecord { state: State::NeedsYou, ask: Some(Ask { key: "1-2".into(), ..Default::default() }), ..Default::default() };
         files::write_agent(&paths, "a1", &rec).unwrap();
-        withdraw(&paths, "a1", "other");
+        settle(&paths, "a1", "other", State::NeedsYou);
         assert!(files::read_agent(&paths, "a1").unwrap().ask.is_some(), "a newer question stays");
-        withdraw(&paths, "a1", "1-2");
-        assert!(files::read_agent(&paths, "a1").unwrap().ask.is_none());
+        settle(&paths, "a1", "1-2", State::NeedsYou);
+        let r = files::read_agent(&paths, "a1").unwrap();
+        assert_eq!((r.state, r.ask), (State::NeedsYou, None));
+        // Answered from the office: not waiting any more.
+        files::write_agent(&paths, "a1", &AgentRecord { state: State::NeedsYou, waiting: Some("Bash: ls".into()), ..rec }).unwrap();
+        settle(&paths, "a1", "1-2", State::Working);
+        let r = files::read_agent(&paths, "a1").unwrap();
+        assert_eq!((r.state, r.ask, r.waiting), (State::Working, None, None));
         let _ = std::fs::remove_dir_all(root);
     }
 }

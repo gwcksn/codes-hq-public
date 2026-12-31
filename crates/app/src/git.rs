@@ -4,12 +4,12 @@
 
 use codes_hq_model::{Account, Program};
 use codes_hq_model::git::{self, Counts, FileDiff, Status};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Paths in the desk folder that are the agents' own copies (`claude
 /// --worktree`). They never show in the lists.
@@ -85,12 +85,22 @@ pub struct Commit {
 /// How many unpushed commits are listed; the count is always the true one.
 pub const MAX_COMMITS: usize = 50;
 
+/// How many untracked files get their lines counted. A new project without
+/// a `.gitignore` can have tens of thousands, read every few seconds.
+const MAX_COUNTED: usize = 500;
+
+/// What a changed file looked like: git's hashes, and the time and size of
+/// the file on disk.
+pub type Version = (String, Option<(SystemTime, u64)>);
+
 /// A folder's changes, as the Changes list shows them.
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     pub status: Status,
     pub staged: Counts,
+    /// Untracked files past `MAX_COUNTED` aren't in here.
     pub unstaged: Counts,
+    versions: HashMap<String, Version>,
     /// Staged files that look like they hold secrets (SPEC §8b).
     pub secrets: Vec<String>,
     /// Commits not pushed yet, newest first, at most `MAX_COMMITS`.
@@ -101,6 +111,14 @@ pub struct Snapshot {
     pub pushes_to: Option<String>,
     /// The folder's path inside the repository; the paths above start at its top.
     pub prefix: String,
+}
+
+impl Snapshot {
+    /// Differs whenever the file's content may have; `None` when git sees no
+    /// change in it. The line counts alone miss an edit that keeps them.
+    pub fn version(&self, path: &str) -> Option<Version> {
+        self.versions.get(path).cloned()
+    }
 }
 
 /// The folder's status and the `+a −d` of every file. Doesn't take git's
@@ -125,18 +143,23 @@ pub fn snapshot(folder: &Path, hide_worktrees: bool) -> Result<Snapshot, String>
     let staged = numstat(true);
     let mut unstaged = numstat(false);
     // git counts nothing for a file it doesn't track yet: count its lines.
-    for e in status.entries.iter().filter(|e| e.unstaged == Some(git::Kind::Untracked)) {
+    for e in status.entries.iter().filter(|e| e.unstaged == Some(git::Kind::Untracked)).take(MAX_COUNTED) {
         unstaged.insert(e.path.clone(), count_lines(&folder.join(&e.path)).map(|n| (n, 0)));
     }
+    let on_disk = |path: &str| {
+        let m = std::fs::symlink_metadata(folder.join(path)).ok()?;
+        Some((m.modified().ok()?, m.len()))
+    };
+    let versions = status.entries.iter().map(|e| (e.path.clone(), (e.hashes.clone(), on_disk(&e.path)))).collect();
     let secrets = if status.staged().next().is_some() {
-        let patch = run(git(folder).env("GIT_OPTIONAL_LOCKS", "0").args(["diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"])).unwrap_or_default();
+        let patch = run(git(folder).env("GIT_OPTIONAL_LOCKS", "0").args(["-c", "core.quotePath=false", "diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"])).unwrap_or_default();
         git::split_patch(&String::from_utf8_lossy(&patch)).into_iter().filter(|(p, d)| git::has_secrets(p, d)).map(|(p, _)| p).collect()
     } else {
         vec![]
     };
     let (unpushed, unpushed_count, tracked) = if status.branch.is_some() { unpushed(folder) } else { Default::default() };
     let pushes_to = status.upstream.clone().filter(|_| tracked);
-    Ok(Snapshot { status, staged, unstaged, secrets, unpushed, unpushed_count, pushes_to, prefix })
+    Ok(Snapshot { status, staged, unstaged, versions, secrets, unpushed, unpushed_count, pushes_to, prefix })
 }
 
 /// The commits of the open branch its remote doesn't have, as far as git
@@ -540,6 +563,67 @@ mod tests {
         assert_eq!(staged, ["pkg/app/[id]/p"]);
         unstage(&desk, &staged).unwrap();
         assert_eq!(snapshot(&desk, true).unwrap().status.staged().count(), 0);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_renamed_file_edited_again_can_be_staged() {
+        let (work, base) = repo("renamed");
+        std::fs::write(work.join("a.rs"), "one\ntwo\nthree\nfour\nfive\n").unwrap();
+        run(git(&work).args(["commit", "-qam", "lines"])).unwrap();
+        run(git(&work).args(["mv", "a.rs", "b.rs"])).unwrap();
+        std::fs::write(work.join("b.rs"), "one\ntwo\nthree\nfour\nfive\nsix\n").unwrap();
+        let entry = || snapshot(&work, true).unwrap().status.entries[0].clone();
+        stage(&work, &entry().paths(false)).unwrap();
+        assert_eq!((entry().staged, entry().unstaged), (Some(git::Kind::Renamed), None));
+        // Unstaging takes both names out.
+        unstage(&work, &entry().paths(true)).unwrap();
+        assert_eq!(snapshot(&work, true).unwrap().status.staged().count(), 0);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn secrets_are_found_whatever_the_file_is_called() {
+        let (work, base) = repo("secretnames");
+        let names = ["caf\u{e9}.txt", "my notes.txt", "say \"hi\".txt"];
+        for n in names {
+            std::fs::write(work.join(n), "API_KEY=abcdefgh12345\n").unwrap();
+        }
+        run(git(&work).args(["add", "."])).unwrap();
+        let s = snapshot(&work, true).unwrap();
+        assert_eq!(s.secrets, names);
+        unstage(&work, &s.secrets).unwrap();
+        assert_eq!(snapshot(&work, true).unwrap().status.staged().count(), 0);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn an_edit_with_the_same_line_counts_is_a_new_version() {
+        let (work, base) = repo("version");
+        let version = |text: &str, stage: bool| {
+            std::fs::write(work.join("a.rs"), text).unwrap();
+            if stage {
+                run(git(&work).args(["add", "."])).unwrap();
+            }
+            snapshot(&work, true).unwrap().version("a.rs")
+        };
+        assert_eq!(snapshot(&work, true).unwrap().version("a.rs"), None);
+        let first = version("fn x() {}\n", false);
+        assert_eq!(first, snapshot(&work, true).unwrap().version("a.rs"), "unchanged");
+        assert_ne!(first, version("fn yy() {}\n", false));
+        let staged = version("fn x() {}\n", true).unwrap().0;
+        assert_ne!(staged, version("fn y() {}\n", true).unwrap().0, "staged: by hash");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn only_so_many_untracked_files_are_counted() {
+        let (work, base) = repo("many");
+        for i in 0..MAX_COUNTED + 5 {
+            std::fs::write(work.join(format!("n{i}")), "x\n").unwrap();
+        }
+        let s = snapshot(&work, true).unwrap();
+        assert_eq!((s.status.count(), s.unstaged.len()), (MAX_COUNTED + 5, MAX_COUNTED));
         let _ = std::fs::remove_dir_all(base);
     }
 

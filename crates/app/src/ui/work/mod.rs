@@ -6,6 +6,7 @@ mod changes;
 mod files;
 
 use crate::code::lines::Doc;
+use crate::git::Version;
 use crate::hq::{DeskView, Hq};
 use crate::theme::{self, FONT_TERM_UI};
 use gpui::{
@@ -20,9 +21,6 @@ use std::sync::Arc;
 
 /// From this width, the diff sits beside the lists (E1Diff) and not under them.
 const WIDE: f32 = 1000.;
-
-/// A file's `+added −removed`, `None` for a binary one.
-type Lines = Option<(u32, u32)>;
 
 /// A file picked in the Changes lists.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -41,8 +39,8 @@ struct OpenFile {
     language: String,
     lines: usize,
     scroll: UniformListScrollHandle,
-    /// The file's `+a −d` (staged, not) when it was read: a change reads it again.
-    sig: Option<(Lines, Lines)>,
+    /// What git said about the file when it was read: a change reads it again.
+    sig: Option<Option<Version>>,
 }
 
 enum Body {
@@ -58,8 +56,8 @@ pub struct WorkView {
 
     // Changes
     picked: Option<Picked>,
-    /// The diff on screen, for what was picked with what `+a −d`.
-    diff: Option<(Picked, Lines, Arc<Doc>)>,
+    /// The diff on screen, for what was picked in which version.
+    diff: Option<(Picked, Option<Version>, Arc<Doc>)>,
     diff_loading: Option<Picked>,
     diff_scroll: UniformListScrollHandle,
     lists_scroll: ScrollHandle,
@@ -158,6 +156,11 @@ impl Render for WorkView {
 
 /// A plain button on the terminal side ("Generate message", "Push").
 fn button(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>, enabled: bool) -> Stateful<Div> {
+    button_shape(id, label, enabled).when(enabled, |b| b.hover(|s| s.bg(rgb(theme::pal().term_panel))))
+}
+
+/// A button without its hover look: GPUI allows only one per element.
+fn button_shape(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>, enabled: bool) -> Stateful<Div> {
     let p = theme::pal();
     div()
         .id(id.into())
@@ -172,7 +175,7 @@ fn button(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>, enable
         .border_color(rgb(p.term_border))
         .text_size(px(13.))
         .text_color(rgb(if enabled { p.term_text } else { p.term_muted }))
-        .when(enabled, |b| b.cursor_pointer().hover(|s| s.bg(rgb(p.term_panel))))
+        .when(enabled, |b| b.cursor_pointer())
         .when(!enabled, |b| b.opacity(0.6))
         .child(label.into())
 }
@@ -180,7 +183,7 @@ fn button(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>, enable
 /// The filled button ("Commit 2 files").
 fn primary(id: impl Into<ElementId>, label: impl Into<gpui::SharedString>, enabled: bool) -> Stateful<Div> {
     let p = theme::pal();
-    button(id, label, enabled)
+    button_shape(id, label, enabled)
         .border_color(rgb(p.term_focus))
         .bg(rgb(if enabled { p.term_focus } else { p.term_panel }))
         .text_color(rgb(if enabled { theme::ON_BRIGHT } else { p.term_muted }))

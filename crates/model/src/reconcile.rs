@@ -30,7 +30,9 @@ impl Office {
         }
         for (id, t) in &live {
             if self.find_agent(id).is_none() {
-                let d = self.add_desk(t.cwd.to_path_buf());
+                // An agent in its own copy belongs to the desk that holds it.
+                let own = t.labels.get("worktree").and_then(|_| self.desk_for(t.cwd));
+                let d = own.unwrap_or_else(|| self.add_desk(t.cwd.to_path_buf()));
                 let account = t.labels.get("account").cloned().unwrap_or_default();
                 if self.desks[d].agents.len() < MAX_AGENTS_PER_DESK {
                     self.desks[d].agents.push(AgentSlot { id: id.to_string(), account, avatar: None, worktree: t.labels.get("worktree").cloned() });
@@ -66,6 +68,15 @@ mod tests {
 
     fn labels(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn an_agent_in_its_own_copy_comes_back_to_its_desk() {
+        let mut o = Office::default();
+        let d = o.add_desk("/p/a".into());
+        let l = labels(&[("agent", "x1"), ("account", "oc"), ("worktree", "a-x1")]);
+        o.reconcile(&[Found { labels: &l, cwd: Path::new("/p/a/.claude/worktrees/a-x1"), live: true }]);
+        assert_eq!((o.desks.len(), o.desks[d].agents.len()), (1, 1));
     }
 
     #[test]

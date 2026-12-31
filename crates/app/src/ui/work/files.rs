@@ -397,10 +397,7 @@ impl WorkView {
     fn refresh_open(&mut self, snap: Option<&Snapshot>, cx: &mut Context<Self>) {
         let look = theme::look();
         let Some(file) = self.open.get_mut(self.active) else { return };
-        let sig = snap.map(|s| {
-            let key = format!("{}{}", s.prefix, file.path);
-            (s.staged.get(&key).copied().flatten(), s.unstaged.get(&key).copied().flatten())
-        });
+        let sig = snap.map(|s| s.version(&format!("{}{}", s.prefix, file.path)));
         let stale_look = matches!(&file.body, Body::Doc(d) if d.look != look);
         let first_sig = file.sig.is_none();
         let changed = !first_sig && sig.is_some() && file.sig != sig;

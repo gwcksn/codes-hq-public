@@ -18,6 +18,7 @@ mod macos;
 mod notify;
 mod office;
 mod omarchy;
+mod saver;
 mod sound;
 mod term;
 mod theme;

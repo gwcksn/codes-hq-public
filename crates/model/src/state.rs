@@ -67,9 +67,22 @@ pub struct AgentRecord {
     /// answer (E3, D37). Gone as soon as it isn't waiting any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<Ask>,
+    /// The permission question it waits on. The app keeps it after you
+    /// answered, so the same question can't come back ([`reread`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asking: Option<Asking>,
     /// When the last hook event was applied, in ms since the epoch.
     #[serde(default)]
     pub updated_ms: u64,
+}
+
+/// Which permission question an agent waits on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asking {
+    /// When it was asked: the same command asked again is a new question.
+    pub ms: u64,
+    /// The tool and what it touches, `Bash: npm test`.
+    pub what: String,
 }
 
 /// A permission question with a yes/no answer (E3, D37): "Run npm test?".
@@ -150,11 +163,13 @@ pub struct HookEvent {
 pub enum HookKind {
     SessionStart,
     UserPromptSubmit { prompt: String },
-    /// `PostToolUse` or `PostToolUseFailure`.
-    ToolDone,
-    PermissionRequest { tool: String, detail: Option<String>, ask: Option<Ask> },
+    /// `PostToolUse` or `PostToolUseFailure`. `what` is as in [`Asking`];
+    /// `None` when the event names no tool (OpenCode: "it was answered").
+    ToolDone { what: Option<String> },
+    PermissionRequest { what: String, ask: Option<Ask> },
     /// `permission_prompt`, `agent_needs_input` or `elicitation_dialog`.
-    NeedsInput { message: Option<String> },
+    /// Only the first is about the `PermissionRequest` before it (`permission`).
+    NeedsInput { message: Option<String>, permission: bool },
     /// `Notification` with `idle_prompt`.
     IdlePrompt,
     Stop,
@@ -191,6 +206,15 @@ fn clip(s: &str) -> String {
     out
 }
 
+/// A tool call in one line: `Bash: npm test`, or only the tool's name.
+fn tool_call(tool: &str, input: Option<&Value>) -> String {
+    let detail = ["command", "file_path", "url", "pattern"].iter().find_map(|k| input?.get(*k)?.as_str()).map(first_line);
+    match detail {
+        Some(d) => clip(&format!("{tool}: {d}")),
+        None => tool.to_string(),
+    }
+}
+
 impl HookEvent {
     /// Reads the JSON Claude Code passes on stdin. `None` for events the
     /// rules don't use, so the caller can skip writing anything.
@@ -199,20 +223,15 @@ impl HookEvent {
         let kind = match s("hook_event_name")? {
             "SessionStart" => HookKind::SessionStart,
             "UserPromptSubmit" => HookKind::UserPromptSubmit { prompt: first_line(s("prompt").unwrap_or("")) },
-            "PostToolUse" | "PostToolUseFailure" => HookKind::ToolDone,
+            "PostToolUse" | "PostToolUseFailure" => HookKind::ToolDone { what: s("tool_name").map(|t| tool_call(t, v.get("tool_input"))) },
             "PermissionRequest" => {
                 let input = v.get("tool_input");
-                let detail = ["command", "file_path", "url", "pattern"]
-                    .iter()
-                    .find_map(|k| input?.get(*k)?.as_str())
-                    .map(first_line);
-                let tool = s("tool_name").unwrap_or("a tool").to_string();
-                let ask = Ask::of(&tool, input);
-                HookKind::PermissionRequest { tool, detail, ask }
+                let tool = s("tool_name").unwrap_or("a tool");
+                HookKind::PermissionRequest { what: tool_call(tool, input), ask: Ask::of(tool, input) }
             }
             "Notification" => match s("notification_type")? {
-                "permission_prompt" | "agent_needs_input" | "elicitation_dialog" => {
-                    HookKind::NeedsInput { message: s("message").map(first_line) }
+                t @ ("permission_prompt" | "agent_needs_input" | "elicitation_dialog") => {
+                    HookKind::NeedsInput { message: s("message").map(first_line), permission: t == "permission_prompt" }
                 }
                 "idle_prompt" => HookKind::IdlePrompt,
                 _ => return None,
@@ -236,10 +255,15 @@ impl HookEvent {
 
 /// What the app keeps when the record it holds (`had`) is read again. A
 /// hook that gave up only removes its question: the app may know better by
-/// now (you answered in the terminal), so only the buttons go.
+/// now (you answered in the terminal), so only the buttons go. A question
+/// you already answered stays answered: the hooks can't see a "no" typed in
+/// the terminal, so their record still waits on it.
 pub fn reread(had: Option<&AgentRecord>, read: AgentRecord) -> AgentRecord {
     match had {
         Some(had) if read.ask.is_none() && had.updated_ms == read.updated_ms => AgentRecord { ask: None, ..had.clone() },
+        Some(had) if read.state == State::NeedsYou && had.state != State::NeedsYou && had.asking.is_some() && had.asking == read.asking => {
+            AgentRecord { state: State::Working, waiting: None, ask: None, ..read }
+        }
         _ => read,
     }
 }
@@ -269,8 +293,10 @@ pub fn next(rec: &AgentRecord, event: &Event) -> AgentRecord {
                 return out;
             }
             // Subagents report their own turns; only their permission
-            // questions concern you.
-            if h.subagent && !matches!(h.kind, HookKind::PermissionRequest { .. }) {
+            // questions concern you, and the tool that ends one.
+            let asked = |what: &Option<String>| rec.asking.as_ref().map(|a| &a.what) == what.as_ref();
+            let answers = matches!(&h.kind, HookKind::ToolDone { what: what @ Some(_) } if asked(what));
+            if h.subagent && !answers && !matches!(h.kind, HookKind::PermissionRequest { .. }) {
                 return out;
             }
             out.updated_ms = h.ms;
@@ -292,22 +318,27 @@ pub fn next(rec: &AgentRecord, event: &Event) -> AgentRecord {
                         out.task = Some(prompt.clone());
                     }
                 }
-                HookKind::ToolDone => {
-                    if rec.state == State::NeedsYou {
+                HookKind::ToolDone { what } => {
+                    // Tools can run side by side: another one finishing
+                    // doesn't answer the question.
+                    let other = rec.asking.is_some() && what.is_some() && !answers;
+                    if rec.state == State::NeedsYou && !other {
                         out.state = State::Working;
                         out.waiting = None;
                     }
                 }
-                HookKind::PermissionRequest { tool, detail, ask } => {
+                HookKind::PermissionRequest { what, ask } => {
                     out.state = State::NeedsYou;
                     out.ask.clone_from(ask);
-                    out.waiting = Some(match detail {
-                        Some(d) => clip(&format!("{tool}: {d}")),
-                        None => tool.clone(),
-                    });
+                    out.asking = Some(Asking { ms: h.ms, what: what.clone() });
+                    out.waiting = Some(what.clone());
                 }
-                HookKind::NeedsInput { message } => {
+                HookKind::NeedsInput { message, permission } => {
                     out.state = State::NeedsYou;
+                    // A new question of its own, not the one asked before.
+                    if !permission && rec.asking.is_some() {
+                        (out.asking, out.ask, out.waiting) = (None, None, None);
+                    }
                     // Keep the more useful text from a PermissionRequest.
                     if rec.state != State::NeedsYou || out.waiting.is_none() {
                         out.waiting.clone_from(message);
@@ -326,7 +357,7 @@ pub fn next(rec: &AgentRecord, event: &Event) -> AgentRecord {
                 HookKind::StopFailure { error } => {
                     out.state = State::NeedsYou;
                     out.waiting = Some(error.clone());
-                    out.ask = None;
+                    (out.asking, out.ask) = (None, None);
                 }
                 HookKind::SessionEnd { reason } => {
                     // /clear and /resume start a new session in the same
@@ -342,6 +373,9 @@ pub fn next(rec: &AgentRecord, event: &Event) -> AgentRecord {
     // A question only stands while it waits for you (E3).
     if out.state != State::NeedsYou {
         out.ask = None;
+        if *event != Event::Typed {
+            out.asking = None;
+        }
     }
     out
 }
@@ -607,6 +641,7 @@ mod tests {
             waiting: Some("Bash: ls".into()),
             session_id: Some("s".into()),
             ask: Some(Ask { key: "1-2".into(), verb: "Run".into(), full: "ls".into() }),
+            asking: Some(Asking { ms: 41, what: "Bash: ls".into() }),
             updated_ms: 42,
         };
         let text = serde_json::to_string(&r).unwrap();
@@ -638,7 +673,7 @@ mod tests {
         let ask = r.ask.clone().expect("a yes/no question");
         assert_eq!((ask.verb.as_str(), ask.full.as_str(), ask.is_short()), ("Run", "npm test", true));
         // Answered (in the terminal or the office): the tool runs.
-        let done = hook(json!({"hook_event_name":"PostToolUse","tool_name":"Bash"}));
+        let done = hook(json!({"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"npm test"}}));
         assert_eq!(next(&r, &done).ask, None);
         // You typed in the terminal.
         assert_eq!(next(&r, &Event::Typed).ask, None);
@@ -647,6 +682,37 @@ mod tests {
         // A permission_prompt notification after it keeps the question.
         let note = hook(json!({"hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission"}));
         assert_eq!(next(&r, &note).ask, r.ask);
+    }
+
+    #[test]
+    fn only_the_tool_asked_about_ends_the_question() {
+        let install = json!({"command":"npm install"});
+        let ask = |ms| Event::Hook(HookEvent::parse(&json!({"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":install}), ms).unwrap());
+        let done = |v: Value| Event::Hook(HookEvent::parse(&v, 300).unwrap());
+        let r = next(&rec(State::Working), &ask(200));
+        // A read that ran beside it finishes: still waiting, with its buttons.
+        let read = done(json!({"hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"/a"}}));
+        let after = next(&r, &read);
+        assert_eq!((after.state, after.waiting.as_deref(), after.ask.is_some()), (State::NeedsYou, Some("Bash: npm install"), true));
+        // The command itself, also in a subagent, and OpenCode's nameless event.
+        for v in [
+            json!({"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":install}),
+            json!({"hook_event_name":"PostToolUse","agent_id":"s","tool_name":"Bash","tool_input":install}),
+            json!({"hook_event_name":"PostToolUse"}),
+        ] {
+            let r = next(&r, &done(v));
+            assert_eq!((r.state, r.asking), (State::Working, None));
+        }
+        // "No" in the terminal: no hook says so, and the next tool must not
+        // bring the question back. Asking the same thing again does.
+        let typed = next(&r, &Event::Typed);
+        assert_eq!(typed.state, State::Working);
+        assert_eq!(reread(Some(&typed), after.clone()).state, State::Working);
+        assert_eq!(reread(Some(&typed), next(&after, &ask(400))).state, State::NeedsYou);
+        // So does a question of another kind.
+        let form = Event::Hook(HookEvent::parse(&json!({"hook_event_name":"Notification","notification_type":"elicitation_dialog","message":"Pick one"}), 400).unwrap());
+        let r = reread(Some(&typed), next(&after, &form));
+        assert_eq!((r.state, r.waiting.as_deref(), r.ask), (State::NeedsYou, Some("Pick one"), None));
     }
 
     #[test]
